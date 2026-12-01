@@ -30,8 +30,8 @@
 --      label stays quiet for the rest of its window instead of retrying the
 --      cap check (and every other alert keeps being suppressed anyway).
 --   Invalid arguments (null/empty key, non-positive numbers) raise 22023; the
---   caller treats any error as "limiter unavailable" and uses its in-memory
---   fallback.
+--   caller treats any error as "limiter unavailable" and fails closed (no
+--   email is sent).
 -- =============================================================================
 
 create table public.ops_alert_dedup (

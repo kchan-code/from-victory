@@ -21,10 +21,9 @@ import {
   ALERT_DAILY_CAP,
   ALERT_DEDUP_WINDOW_SECONDS,
   ALERT_KEY_MAX_LENGTH,
-  createFallbackAllowance,
 } from "@/lib/monitoring/alert-limiter";
 
-// Fresh module instance per test so the per-process fallback state resets.
+// Fresh module instance per test.
 let notifyError: typeof import("@/lib/monitoring/notify").notifyError;
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -123,48 +122,70 @@ describe("notifyError limiter (FV-790)", () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  describe("store failure", () => {
-    it.each([
+  describe("store failure (fail closed)", () => {
+    const modes: [string, () => void][] = [
       ["rpc error", () => rpcMock.mockResolvedValue({ data: null, error: { code: "XX" } })],
       ["rpc throw", () => rpcMock.mockRejectedValue(new Error("boom"))],
-      ["unexpected value", () => rpcMock.mockResolvedValue(answer("weird"))],
       ["no service client", () => createServiceClientMock.mockImplementation(() => { throw new Error("env"); })],
-    ])("%s: never throws, fallback bounds sends, logs present", async (_n, arrange) => {
+      ...[null, undefined, "", "SEND", "ok", { a: 1 }].map(
+        (v): [string, () => void] => [
+          `unexpected value ${JSON.stringify(v) ?? "undefined"}`,
+          () => rpcMock.mockResolvedValue({ data: v, error: null }),
+        ],
+      ),
+    ];
+
+    it.each(modes)("%s: zero sends, never throws, sanitized logs", async (name, arrange) => {
       arrange();
-      // Fallback state is per-process; use unique labels per case.
-      const l = `fail-${_n}`;
-      await expect(notifyError(l, "m")).resolves.toBeUndefined();
-      await expect(notifyError(l, "m")).resolves.toBeUndefined();
-      expect(sendMock).toHaveBeenCalledTimes(1); // 1 per label per hour
+      const l = `fail-${name}`;
+      await expect(notifyError(l, "secret-msg", { k: "secret-ctx" })).resolves.toBeUndefined();
+      await expect(notifyError(l, "secret-msg")).resolves.toBeUndefined();
+      expect(sendMock).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledWith("[ops-alert] limiter unavailable");
       expect(warn).toHaveBeenCalledWith("[ops-alert] email suppressed", {
         reason: "limiter_error",
         label: l,
       });
+      const logged = JSON.stringify([...warn.mock.calls, ...error.mock.calls]);
+      expect(logged).not.toContain("secret");
     });
 
-    it("a hung store times out and falls back", async () => {
+    it("a hung store times out: zero sends", async () => {
       vi.useFakeTimers();
       rpcMock.mockReturnValue(new Promise(() => {}));
       const p = notifyError("hang-label", "m");
       await vi.advanceTimersByTimeAsync(3500);
       await expect(p).resolves.toBeUndefined();
+      expect(sendMock).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledWith("[ops-alert] limiter unavailable");
+      expect(warn).toHaveBeenCalledWith("[ops-alert] email suppressed", {
+        reason: "limiter_error",
+        label: "hang-label",
+      });
+    });
+
+    it("50 parallel calls with mixed labels and a failing limiter send nothing", async () => {
+      rpcMock.mockRejectedValue(new Error("down"));
+      await Promise.all(
+        Array.from({ length: 50 }, (_, i) => notifyError(`mixed-${i % 7}`, "m")),
+      );
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it("fresh instances/restarts never gain a per-process allowance", async () => {
+      rpcMock.mockRejectedValue(new Error("down"));
+      for (let i = 0; i < 25; i++) {
+        vi.resetModules();
+        const fresh = await import("@/lib/monitoring/notify");
+        await fresh.notifyError(`restart-${i}`, "m");
+      }
+      expect(sendMock).not.toHaveBeenCalled();
     });
   });
-});
 
-describe("fallback allowance", () => {
-  it("allows 1 per label and 3 total per hour, then resets", () => {
-    let t = 0;
-    const allow = createFallbackAllowance(() => t);
-    expect(allow("a")).toBe(true);
-    expect(allow("a")).toBe(false);
-    expect(allow("b")).toBe(true);
-    expect(allow("c")).toBe(true);
-    expect(allow("d")).toBe(false); // 3 total
-    t = 60 * 60 * 1000;
-    expect(allow("a")).toBe(true);
-    expect(allow("d")).toBe(true);
+  it("the limiter module exports no fallback allowance", async () => {
+    const mod = (await import("@/lib/monitoring/alert-limiter")) as Record<string, unknown>;
+    expect(mod.fallbackAllows).toBeUndefined();
+    expect(mod.createFallbackAllowance).toBeUndefined();
   });
 });
