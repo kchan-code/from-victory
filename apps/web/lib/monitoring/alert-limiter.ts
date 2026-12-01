@@ -75,8 +75,10 @@ export function createFallbackAllowance(now: () => number = Date.now) {
   const sent: { label: string; at: number }[] = [];
   return function allow(label: string): boolean {
     const t = now();
-    while (sent.length > 0 && t - sent[0].at >= FALLBACK_WINDOW_MS) {
+    let oldest = sent[0];
+    while (oldest && t - oldest.at >= FALLBACK_WINDOW_MS) {
       sent.shift();
+      oldest = sent[0];
     }
     const key = alertKey(label);
     if (sent.length >= FALLBACK_TOTAL_PER_HOUR) return false;
