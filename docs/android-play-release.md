@@ -3,7 +3,7 @@
 **Owner:** Kinny (KC) · **Status:** Internal/Closed testing (v7); production not started · **Store presence:** not public
 
 > **Update 2026-11-19 (supersedes the lines below where they disagree).**
-> - Build 10 (1.0.1) was published to Play production on 2026-11-11. `versionCode` in `apps/native/android/app/build.gradle` is now `11`; **the next upload needs `versionCode` 11 or higher.** `versionName` is still `1.0.1`; change it only if the owner wants a new public version number.
+> - Build 10 (1.0.1) was published to Play production on 2026-11-11. `versionCode` in `apps/native/android/app/build.gradle` is now `13`; **the next upload needs `versionCode` 13 or higher.** Builds 11 and 12 were uploaded to the internal testing track only (2026-11-23 and 2026-11-25); 12 was a test-only build with WebView debugging on and must never be promoted. `versionName` is still `1.0.1`; change it only if the owner wants a new public version number.
 > - R8 is **enabled** for release builds (`minifyEnabled true`, FV-740, PR #669) with keep rules in `apps/native/android/app/proguard-rules.pro`. Statements below that say `minifyEnabled false` are historical.
 > - A build with Play Billing switched on (`FV_PLAY_BILLING=1`) has two separate gates:
 >   - **Internal testing track only, for testing:** allowed with the owner's explicit go-ahead for that upload. The full FV-763 check needs exactly this (a signed internal-track billing build with a license tester; see `docs/fv763-minified-billing-check.md`), so FV-763 cannot be a precondition for it. Do the static and local parts of FV-763 first. A test-only build that carries debug settings is never promoted to another track. The "Locked facts" row and section 4 below say the same.
@@ -56,7 +56,7 @@ Bubblewrap / TWA — Capacitor is the Android track.
 | Display name | `From Victory` |
 | Hosted WebView URL | `https://www.fromvictoryapp.com` (`capacitor.config.ts` `server.url`) |
 | Native project | `apps/native` (`@from-victory/native`) |
-| Current `versionCode` / `versionName` | `11` / `1.0.1` in `apps/native/android/app/build.gradle` — the next upload after Play production's build 10 (run preflight with `--min-version-code 11`; bump by 1 for every further upload) |
+| Current `versionCode` / `versionName` | `13` / `1.0.1` in `apps/native/android/app/build.gradle` — Play production has build 10; 11 and 12 are used on the internal testing track (run preflight with `--min-version-code 13`; bump by 1 for every further upload) |
 | Billing in the APK | **None in a default build.** Stripe on the web product. A build made with `FV_PLAY_BILLING=1` (FV-664, see section 4) carries Google's Play Billing Library; no such build goes beyond the internal testing track until all three gates in the 2026-11-19 update are met (FV-763 passed in full, the FV-668 matrix passed, and KC's approval of the FV-669 release package), and an internal-testing upload needs KC's explicit go-ahead (see the 2026-11-19 update at the top). |
 | Tracking / ads / crash SDKs | **None of ours, and none at all in a default build.** Do not add them to satisfy Play. A `FV_PLAY_BILLING=1` build also carries the billing library's own Google components (datatransport telemetry transport, Play services, firebase-encoders), so do not describe that build as free of telemetry code. |
 | Age floor | 13+. Minors 13–17 are parent-managed. Not a kids app. |
@@ -586,7 +586,7 @@ Web deploys do **not** need a new AAB. Ship a new bundle when you change:
 - Signing config
 - R8 / packaging options
 
-- [ ] You know the next upload is `versionCode 11` or higher (Play production has 10; see the 2026-11-19 update at the top)
+- [ ] You know the next upload is `versionCode 13` or higher (Play production has 10, internal testing has used 11 and 12; see the 2026-11-19 update at the top)
 
 ---
 
