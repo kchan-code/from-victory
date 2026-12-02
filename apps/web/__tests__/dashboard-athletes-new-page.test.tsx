@@ -437,3 +437,56 @@ describe("NewAthletePage — Google trial detection window (FV-665)", () => {
     expect(upgrade.trialEndingToday).toBe(false);
   });
 });
+
+describe("NewAthletePage — Google upgrade target tier (FV-796)", () => {
+  async function renderOverCapacity(count: number) {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    requireParentMock.mockResolvedValue({ userId: "parent-1" });
+    shellCapabilityMock.mockReturnValue("android-play");
+    entitlementStateMock.mockResolvedValue({
+      status: "entitled",
+      provider: "google",
+    });
+    trialStateMock.mockResolvedValue({ kind: "not_trialing" });
+    athleteCountMock.mockResolvedValue({ count, error: null });
+    googleRowsMock.mockResolvedValue({
+      data: [
+        {
+          product_id: "family.1",
+          base_plan_id: "yearly",
+          offer_id: null,
+          status: "active",
+          acknowledged: true,
+          expires_at: "2099-01-01T00:00:00.000Z",
+          created_at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      error: null,
+    });
+    render(await NewAthletePage());
+    return JSON.parse(
+      screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!,
+    );
+  }
+
+  it("exactly at capacity: offers the next tier", async () => {
+    const upgrade = await renderOverCapacity(1);
+    expect(upgrade.nextCapacity).toBe(2);
+    expect(upgrade.nextProductId).toBe("family.2");
+  });
+
+  it("already over capacity (2 athletes on the 1-athlete plan): offers the tier that fits after the add", async () => {
+    const upgrade = await renderOverCapacity(2);
+    expect(upgrade.currentCapacity).toBe(1);
+    expect(upgrade.nextCapacity).toBe(3);
+    expect(upgrade.nextProductId).toBe("family.3");
+    expect(upgrade.nextBasePlanId).toBe("yearly");
+  });
+
+  it("no catalog tier fits the count after the add: no offer", async () => {
+    const upgrade = await renderOverCapacity(5);
+    expect(upgrade.nextCapacity).toBeNull();
+    expect(upgrade.nextProductId).toBeNull();
+    expect(upgrade.nextBasePlanId).toBeNull();
+  });
+});

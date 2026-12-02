@@ -211,7 +211,13 @@ export default async function NewAthletePage() {
           catalogEntry.basePlanId === current.base_plan_id,
       );
       if (entry) {
-        const nextCapacity = entry.athleteCapacity < 5 ? entry.athleteCapacity + 1 : null;
+        // FV-796: target the tier that fits the count AFTER this add (the
+        // same count + 1 the server gate uses), not current capacity + 1 — an
+        // already-over-capacity payer would otherwise buy a tier that still
+        // refuses. No catalog tier above 5 → null → plain plan-limit message.
+        const count = currentAthleteCount ?? 0;
+        const targetCapacity = count + 1;
+        const nextCapacity = targetCapacity <= 5 ? targetCapacity : null;
         const nextEntry =
           nextCapacity === null
             ? null
@@ -220,7 +226,6 @@ export default async function NewAthletePage() {
                   catalogEntry.athleteCapacity === nextCapacity &&
                   catalogEntry.interval === entry.interval,
               );
-        const count = currentAthleteCount ?? 0;
         if (count >= entry.athleteCapacity) {
           googleUpgrade = {
             currentCapacity: entry.athleteCapacity,

@@ -163,6 +163,13 @@ export function AthleteForm({
   const [upgradePending, startUpgradeTransition] = useTransition();
   const [upgradeState, setUpgradeState] = useState<UpgradeState>("idle");
   const [upgradePriceLabel, setUpgradePriceLabel] = useState<string | null>(null);
+  // FV-796: the form state at the moment an upgrade was paid for. A later
+  // refusal (a different state object) is then a refusal AFTER the upgrade,
+  // so the pre-purchase offer must not be shown again.
+  const [upgradedAt, setUpgradedAt] = useState<{
+    state: CreateAthleteState;
+  } | null>(null);
+  const refusedAfterUpgrade = upgradedAt !== null && state !== upgradedAt.state;
 
   const fieldError = (name: string) =>
     state && !state.ok && state.field === name ? state.error : undefined;
@@ -288,6 +295,7 @@ export function AthleteForm({
         setUpgradeState("pending");
         return;
       }
+      setUpgradedAt({ state });
       formRef.current?.requestSubmit();
     });
   }
@@ -347,6 +355,7 @@ export function AthleteForm({
         }
 
         if (purchaseRow.productIds.includes(nextProductId)) {
+          setUpgradedAt({ state });
           formRef.current?.requestSubmit();
           return;
         }
@@ -466,7 +475,9 @@ export function AthleteForm({
           </div>
         ) : code === "capacity_reached" ? (
           googleUpgrade ? (
-            googleUpgrade.nextProductId && googleUpgrade.nextBasePlanId ? (
+            googleUpgrade.nextProductId &&
+            googleUpgrade.nextBasePlanId &&
+            !refusedAfterUpgrade ? (
               (() => {
                 const nextCapacity = googleUpgrade.nextCapacity ?? (googleUpgrade.currentCapacity + 1);
                 return (
@@ -591,7 +602,9 @@ export function AthleteForm({
                   Plan limit reached
                 </p>
                 <p className="font-body text-cream/80 text-[15px] leading-relaxed mb-4">
-                  Your plan covers up to 5 athletes, the most available in the app. To change who is covered, remove an athlete on the dashboard, under Your athletes.
+                  {refusedAfterUpgrade
+                    ? "Your plan was updated, but it still doesn't have room for this athlete. To change who is covered, remove an athlete on the dashboard, under Your athletes."
+                    : "A plan in the app covers up to 5 athletes. To change who is covered, remove an athlete on the dashboard, under Your athletes."}
                 </p>
                 <a
                   href="/dashboard"
