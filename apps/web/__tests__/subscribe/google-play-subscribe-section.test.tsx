@@ -417,6 +417,27 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     ).toBeInTheDocument();
   });
 
+  it("payment_not_completed shows a failed-payment card and its action returns to the plan chooser", async () => {
+    purchaseMock.mockResolvedValueOnce({ status: "error", error: "payment_not_completed" } as unknown);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() =>
+      expect(screen.getByTestId("google-state-payment_not_completed")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Payment didn't go through")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("google-state-play_unavailable")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("google-state-primary"));
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    expect(screen.queryByTestId("google-state-payment_not_completed")).not.toBeInTheDocument();
+  });
+
   it("shows Play unavailable, offline, and generic error states", async () => {
     purchaseMock.mockResolvedValueOnce({ status: "error", error: "unavailable" } as unknown);
     render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
