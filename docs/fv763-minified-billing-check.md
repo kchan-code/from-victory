@@ -6,7 +6,7 @@
 
 **Marking:** anything tagged `UNVERIFIED` comes from general Android / Capacitor / Play knowledge, not from this repo. Check it the first time you use it. The full list is in section 11.
 
-**Doc note:** `docs/android-play-release.md` was corrected on 2026-11-19 (PR #682): R8 is on, `versionCode` is 11, and the two-gate rule for billing builds is stated at its top. Older lines further down that file may still describe the pre-R8 state; its dated note says which wins.
+**Doc note:** `docs/android-play-release.md` was corrected on 2026-11-19 (PR #682): R8 is on, and the two-gate rule for billing builds is stated at its top. Older lines further down that file may still describe the pre-R8 state; its dated note says which wins.
 
 ---
 
@@ -316,9 +316,9 @@ After check 3: cancel the test subscription from the Play Store app on the emula
 
 Notes on the internal-track route. The first two are settled as of 2026-11-19; the rest are owner decisions:
 
-- **`versionCode`.** Play production has build 10 (1.0.1), and Play rejects a reused code. `build.gradle` is set to 11 by the release-prep change (PR #682), so the next upload uses 11 or higher.
+- **`versionCode`.** Play production has build 10 (1.0.1), and Play rejects a reused code. Builds 11, 12 and 13 were uploaded to the internal testing track (2026-11-23, 2026-11-25 and 2026-12-01), so those codes are used too. `build.gradle` is set to 14 (PR #711), so the next upload uses 14 or higher.
 - **Upload gate.** Settled; see the next bullet. An internal-testing upload for this check needs KC's explicit go-ahead for that upload. Whether the Data safety form (FV-667) is updated before that internal upload is KC's call at that upload.
-- **Update 2026-11-19.** `docs/android-play-release.md` now separates two gates (see its dated note at the top, its "Locked facts" row and section 4): a billing build may go to the **internal testing track only**, for testing, with KC's explicit go-ahead for that upload; any wider track and switching billing on still need this check passed in full, the FV-668 matrix, and the FV-669 package. So the full check in this document is not blocked by its own result, and nothing here is waived for release. A test-only build that carries the debug settings from section 4 is never promoted to another track. `versionCode` is 11 after the release-prep change.
+- **Update 2026-11-19.** `docs/android-play-release.md` now separates two gates (see its dated note at the top, its "Locked facts" row and section 4): a billing build may go to the **internal testing track only**, for testing, with KC's explicit go-ahead for that upload; any wider track and switching billing on still need this check passed in full, the FV-668 matrix, and the FV-669 package. So the full check in this document is not blocked by its own result, and nothing here is waived for release. A test-only build that carries the debug settings from section 4 is never promoted to another track. `versionCode` is 14 as of 2026-12-01 (PR #711); 11, 12 and 13 are used.
 - **Products.** FV-651 section 6.1 lists Play Console as one of three locks: with no products created, nothing can be queried or bought even by a tester (FV-666).
 - **The console.** Because no page calls the bridge, checks 2b and 3 on an internal-track build still need the WebView console, which means the uploaded internal build would carry the two section 3.1 keys. Options: (a) upload a test-only internal build with those keys and never promote it; (b) wait for the purchase UI (FV-665) and the server flag `GOOGLE_PLAY_CATALOG_ACTIVE`, then do checks 2b and 3 through the real screens on a clean build. `UNVERIFIED`: whether Play's internal app sharing would avoid consuming a `versionCode` for option (a).
 - **Signing.** The bundle is signed with the upload key (`android/keystore.properties`, owner's machine only) and re-signed by Play App Signing. Test the build that Play delivers, not the local file.
@@ -386,7 +386,7 @@ If you hit a silent `unknown`, the next step is a scratch-only diagnostic build 
 2. **Approve the scratch build**: `npm ci` in a throwaway copy outside the repo, the two section 3.1 debug keys in that copy only, and a debug-keystore signature. No repo file changes.
 3. **Sign a Google account into the new emulator's Play Store** (needed for check 1(d) and 2a to mean anything). Passwords are the owner's to type.
 4. **Give or withhold the go-ahead for an internal-testing upload** (section 8). The rule itself is settled: internal testing only, per upload, on your say. Still to decide: whether the Data safety form is updated first, and whether it is a test-only build with the console enabled or the checks wait for the purchase UI (FV-665).
-5. If yes: **build and upload the bundle** with the upload key (owner's machine), and upload `mapping.txt` with it. `versionCode` is already 11 after PR #682; bump it again only if 11 has been used.
+5. If yes: **build and upload the bundle** with the upload key (owner's machine), and upload `mapping.txt` with it. `versionCode` is 14 after PR #711; bump it again only if 14 has been used.
 6. **Confirm the subscription products exist and are active** in Play Console (FV-666), and give the exact product and base plan ids if they differ from `family.1` to `family.5` / `monthly` / `yearly`.
 7. **Add a license-tester account** in Play Console, add it to the internal testers list, accept the opt-in link on the emulator, and install from Play.
 8. **Make the test purchase** in check 3 (the owner or the tester confirms the sheet), then cancel the test subscription afterwards.
