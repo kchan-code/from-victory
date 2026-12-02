@@ -126,6 +126,16 @@ export function googleCatalogEntryForPlan(
  */
 export function googleCapacityForProduct(productId: string): GoogleTierCeiling | null {
   if (!isGooglePlayCatalogActive()) return null;
+  return googleCatalogCapacityForProductId(productId);
+}
+
+/**
+ * Ungated catalog lookup (FV-794). Use ONLY where the caller has already proven
+ * the payer is Google-active under the public flag OR the pilot (i.e. a
+ * non-null `activeProductId` from `getGoogleEntitlementSnapshotForPayer`).
+ * Everything else uses `googleCapacityForProduct`.
+ */
+export function googleCatalogCapacityForProductId(productId: string): GoogleTierCeiling | null {
   const entry = GOOGLE_PLAY_CATALOG.find((e) => e.productId === productId);
   return entry ? entry.athleteCapacity : null;
 }
