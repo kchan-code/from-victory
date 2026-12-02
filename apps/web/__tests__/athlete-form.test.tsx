@@ -454,6 +454,45 @@ describe("AthleteForm — error codes (FV-586 / FV-570)", () => {
     requestSubmitSpy.mockRestore();
   });
 
+  it("a second capacity_reached refusal after a paid upgrade shows the plain message, not the offer again (FV-796)", async () => {
+    const requestSubmitSpy = vi
+      .spyOn(HTMLFormElement.prototype, "requestSubmit")
+      .mockImplementation(() => {});
+    const refusal = (): CreateAthleteState => ({
+      ok: false,
+      error: "capacity_reached",
+      code: "capacity_reached",
+    });
+    formStateOverride.current = refusal();
+    const upgrade = {
+      currentCapacity: 1,
+      nextCapacity: 2,
+      currentProductId: "family.1",
+      currentBasePlanId: "yearly",
+      nextProductId: "family.2",
+      nextBasePlanId: "yearly",
+      trialEndingToday: false,
+      pricePeriodLabel: "per month" as const,
+    };
+    const { rerender } = render(<AthleteForm googleUpgrade={upgrade} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("google-upgrade-submit")).not.toBeDisabled(),
+    );
+    fireEvent.click(screen.getByTestId("google-upgrade-submit"));
+    await waitFor(() => expect(requestSubmitSpy).toHaveBeenCalled());
+
+    // The resubmitted form is refused again: a new state object.
+    formStateOverride.current = refusal();
+    rerender(<AthleteForm googleUpgrade={upgrade} />);
+
+    const err = screen.getByTestId("athlete-form-error");
+    expect(err.textContent).toContain("Your plan was updated");
+    expect(screen.queryByTestId("google-upgrade-submit")).toBeNull();
+    expect(err.querySelector('a[href="/dashboard"]')).not.toBeNull();
+    requestSubmitSpy.mockRestore();
+  });
+
   it("already-owned upgrade restore submits next-tier purchase first and only resubmits athlete after entitled next-tier verification", async () => {
     const playBilling = await import("@/lib/native/play-billing");
     const googleSubmit = await import("@/lib/actions/google-play-subscription");
