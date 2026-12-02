@@ -86,6 +86,7 @@ type UpgradeState =
   | "already_owned_restore"
   | "already_owned_other_account"
   | "play_unavailable"
+  | "payment_not_completed"
   | "offline"
   | "error";
 
@@ -95,13 +96,14 @@ function pluralAthletes(count: number): string {
 
 function stateActionLabel(state: Exclude<UpgradeState, "idle">): string {
   if (state === "pending") return "OK";
-  if (state === "offline" || state === "error") return "Try again";
+  if (state === "offline" || state === "error" || state === "payment_not_completed") return "Try again";
   return "OK";
 }
 
 function mapPlayErrorToUpgradeState(error: PlayBillingError): UpgradeState {
   if (error === "already_owned") return "already_owned_restore";
   if (error === "unavailable" || error === "bridge_unavailable") return "play_unavailable";
+  if (error === "payment_not_completed") return "payment_not_completed";
   if (error === "network") return navigator.onLine ? "error" : "offline";
   if (!navigator.onLine) return "offline";
   return "error";
@@ -538,7 +540,9 @@ export function AthleteForm({
                           ? "Already subscribed"
                           : upgradeState === "play_unavailable"
                             ? "Google Play unavailable"
-                            : upgradeState === "offline"
+                            : upgradeState === "payment_not_completed"
+                              ? "Payment didn't go through"
+                              : upgradeState === "offline"
                               ? "You're offline"
                               : "Something went wrong"}
                     </p>
@@ -551,7 +555,9 @@ export function AthleteForm({
                             ? "This Google Play subscription belongs to another From Victory account. Sign in to that account to use it."
                             : upgradeState === "play_unavailable"
                               ? "Google Play isn't available on this device right now, so you can't subscribe or restore a purchase here."
-                              : upgradeState === "offline"
+                              : upgradeState === "payment_not_completed"
+                                ? "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again."
+                                : upgradeState === "offline"
                                 ? "Connect to the internet to subscribe or restore a purchase."
                                 : "Google Play couldn't complete this. Please try again."}
                     </p>

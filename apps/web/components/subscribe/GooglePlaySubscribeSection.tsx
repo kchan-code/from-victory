@@ -33,6 +33,7 @@ type PurchaseState =
   | "already_owned_restore"
   | "already_owned_other_account"
   | "play_unavailable"
+  | "payment_not_completed"
   | "offline"
   | "error"
   | "no_purchases_to_restore";
@@ -77,6 +78,8 @@ function actionLabel(state: PurchaseState): string {
       return "Try again";
     case "play_unavailable":
       return "OK";
+    case "payment_not_completed":
+      return "Try again";
     case "offline":
       return "Try again";
     case "error":
@@ -228,6 +231,7 @@ export function GooglePlaySubscribeSection({
   function mapBridgeError(error: PlayBillingError): PurchaseState {
     if (error === "already_owned") return "already_owned_restore";
     if (error === "unavailable" || error === "bridge_unavailable") return "play_unavailable";
+    if (error === "payment_not_completed") return "payment_not_completed";
     if (error === "network") return navigator.onLine ? "error" : "offline";
     if (!navigator.onLine) return "offline";
     return "error";
@@ -344,6 +348,7 @@ export function GooglePlaySubscribeSection({
       already_owned_restore: "Already subscribed",
       already_owned_other_account: "Already subscribed",
       play_unavailable: "Google Play unavailable",
+      payment_not_completed: "Payment didn't go through",
       offline: "You're offline",
       error: "Something went wrong",
       no_purchases_to_restore: null,
@@ -358,6 +363,8 @@ export function GooglePlaySubscribeSection({
         "This Google Play subscription belongs to another From Victory account. Sign in to that account to use it.",
       play_unavailable:
         "Google Play isn't available on this device right now, so you can't subscribe or restore a purchase here.",
+      payment_not_completed:
+        "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again.",
       offline: "Connect to the internet to subscribe or restore a purchase.",
       error: "Google Play couldn't complete this. Please try again.",
       no_purchases_to_restore: "No purchases to restore on this Google account.",
