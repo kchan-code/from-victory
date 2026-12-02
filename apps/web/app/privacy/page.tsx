@@ -30,7 +30,7 @@ import Link from "next/link";
 //     points are not live. Add the identifiers before they are.
 // Every factual claim here is grounded in the verified data inventory
 // (schema + code). Launch notes:
-//   1. EFFECTIVE_DATE below is November 21, 2026 (FV-775: deletion schedule
+//   1. EFFECTIVE_DATE below is December 2, 2026 (FV-775: deletion schedule
 //      for 1g, Section 8 clause). KC confirms the date when he merges.
 //      Previous: November 20, 2026. Attorney sign-off: see FV-329.
 //   1a. 1g, 1h and the Section 8 clause describe the rows in
@@ -76,7 +76,7 @@ export const metadata: Metadata = {
 
 // Effective date: FV-775 wording for 1g/1h; KC confirms the date at merge.
 // Previous: November 18, 2026 (FV-762). Attorney sign-off is tracked in FV-329.
-const EFFECTIVE_DATE = "November 21, 2026";
+const EFFECTIVE_DATE = "December 2, 2026";
 const PRIVACY_EMAIL = "privacy@fromvictoryapp.com";
 
 export default function PrivacyPage() {
