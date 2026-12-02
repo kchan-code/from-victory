@@ -155,7 +155,11 @@ export function AthleteForm({
   const [state, formAction] = useFormState(createAthlete, initialState);
   const formRef = useRef<HTMLFormElement | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  // Both fields are controlled: React resets a form's uncontrolled inputs
+  // after every form action settles, so the capacity refusal would blank the
+  // name before the post-upgrade requestSubmit() reads it (FV-795).
   const [firstName, setFirstName] = useState("");
+  const [birthdate, setBirthdate] = useState("");
   const [upgradePending, startUpgradeTransition] = useTransition();
   const [upgradeState, setUpgradeState] = useState<UpgradeState>("idle");
   const [upgradePriceLabel, setUpgradePriceLabel] = useState<string | null>(null);
@@ -363,6 +367,7 @@ export function AthleteForm({
         name="first_name"
         label="First name"
         type="text"
+        value={firstName}
         onChange={(event) => setFirstName(event.currentTarget.value)}
         autoComplete="off"
         required
@@ -374,6 +379,8 @@ export function AthleteForm({
         name="birthdate"
         label="Birthdate"
         type="date"
+        value={birthdate}
+        onChange={(event) => setBirthdate(event.currentTarget.value)}
         autoComplete="off"
         required
         hint="Athletes must be 13 or older."
