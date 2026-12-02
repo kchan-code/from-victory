@@ -676,4 +676,67 @@ describe("GooglePlaySubscribeSection manage and entitled-elsewhere modes", () =>
     expect(screen.queryByText("Subscribe with Google Play")).toBeNull();
     expect(screen.queryByText("Restore purchases")).toBeNull();
   });
+
+  const baseManage = {
+    productId: "family.1",
+    basePlanId: "yearly",
+    athleteCapacity: 1,
+    interval: "year" as const,
+    priceSuffix: "/ year" as const,
+    expiresAtLabel: "November 21, 2026",
+  };
+
+  it("manage mode: cancelled paid shows Access ends, not Renews", async () => {
+    render(
+      <GooglePlaySubscribeSection
+        mode="manage"
+        catalog={CATALOG}
+        manageState={{ ...baseManage, statusLabel: "Canceled", offerId: null, trial: false, canceled: true }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("google-manage-section")).toBeInTheDocument());
+    expect(screen.getByText("Canceled")).toBeInTheDocument();
+    expect(screen.getByText("Access ends")).toBeInTheDocument();
+    expect(screen.getByText("November 21, 2026")).toBeInTheDocument();
+    expect(screen.queryByText("Renews")).toBeNull();
+  });
+
+  it("manage mode: cancelled trial shows no After trial price, shows Access ends", async () => {
+    render(
+      <GooglePlaySubscribeSection
+        mode="manage"
+        catalog={CATALOG}
+        manageState={{ ...baseManage, statusLabel: "Canceled", offerId: "trial-7d", trial: true, canceled: true }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("google-manage-section")).toBeInTheDocument());
+    expect(screen.getByText("Access ends")).toBeInTheDocument();
+    expect(screen.queryByText("After trial")).toBeNull();
+    expect(screen.queryByText("Trial ends")).toBeNull();
+    expect(screen.queryByText("Renews")).toBeNull();
+  });
+
+  it("manage mode: renewing paid and renewing trial are unchanged", async () => {
+    const { unmount } = render(
+      <GooglePlaySubscribeSection
+        mode="manage"
+        catalog={CATALOG}
+        manageState={{ ...baseManage, statusLabel: "Active", offerId: null, trial: false, canceled: false }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("google-manage-section")).toBeInTheDocument());
+    expect(screen.getByText("Renews")).toBeInTheDocument();
+    expect(screen.queryByText("Access ends")).toBeNull();
+    unmount();
+    render(
+      <GooglePlaySubscribeSection
+        mode="manage"
+        catalog={CATALOG}
+        manageState={{ ...baseManage, statusLabel: "Free trial", offerId: "trial-7d", trial: true }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("google-manage-section")).toBeInTheDocument());
+    expect(screen.getByText("Trial ends")).toBeInTheDocument();
+    expect(screen.queryByText("Access ends")).toBeNull();
+  });
 });

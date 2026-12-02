@@ -239,7 +239,7 @@ export default async function DashboardSettingsPage() {
 
   let googleManageState:
     | {
-        statusLabel: "Active" | "Free trial";
+        statusLabel: "Active" | "Free trial" | "Canceled";
         productId: string;
         basePlanId: string;
         athleteCapacity: number;
@@ -248,6 +248,7 @@ export default async function DashboardSettingsPage() {
         priceSuffix: "/ month" | "/ year";
         expiresAtLabel: string | null;
         trial: boolean;
+        canceled: boolean;
       }
     | null = null;
   let googleStatusUnavailable = false;
@@ -280,7 +281,7 @@ export default async function DashboardSettingsPage() {
         } else {
           const { data: googleRows, error: googleRowsError } = await service
           .from("google_subscriptions")
-          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at")
+          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at, auto_renewing")
           .eq("payer_id", userId)
           // FV-669: pilot mode (public flag off) shows TEST rows only; public mode
       // shows real rows only, as before.
@@ -317,8 +318,16 @@ export default async function DashboardSettingsPage() {
             );
             if (entry) {
               const trial = isGoogleTrialActive(current.offer_id, current.created_at, now);
+              // FV-792: cancelled in Play = auto_renewing false with a future end.
+              const expiresMs = current.expires_at
+                ? new Date(current.expires_at).getTime()
+                : NaN;
+              const canceled =
+                current.auto_renewing === false &&
+                Number.isFinite(expiresMs) &&
+                expiresMs > now.getTime();
               googleManageState = {
-                statusLabel: trial ? "Free trial" : "Active",
+                statusLabel: canceled ? "Canceled" : trial ? "Free trial" : "Active",
                 productId: current.product_id,
                 basePlanId: current.base_plan_id,
                 athleteCapacity: entry.athleteCapacity,
@@ -327,6 +336,7 @@ export default async function DashboardSettingsPage() {
                 priceSuffix: entry.interval === "month" ? "/ month" : "/ year",
                 expiresAtLabel: formatDate(current.expires_at),
                 trial,
+                canceled,
               };
             } else {
               googleStatusUnavailable = true;
