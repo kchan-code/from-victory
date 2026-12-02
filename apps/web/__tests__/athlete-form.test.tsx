@@ -406,6 +406,54 @@ describe("AthleteForm — error codes (FV-586 / FV-570)", () => {
     requestSubmitSpy.mockRestore();
   });
 
+  it("post-upgrade resubmit carries the entered first name and birthdate even after the form is reset (FV-795)", async () => {
+    let submitted: FormData | null = null;
+    const requestSubmitSpy = vi
+      .spyOn(HTMLFormElement.prototype, "requestSubmit")
+      .mockImplementation(function (this: HTMLFormElement) {
+        submitted = new FormData(this);
+      });
+    formStateOverride.current = {
+      ok: false,
+      error: "capacity_reached",
+      code: "capacity_reached",
+    };
+    const { container } = render(
+      <AthleteForm
+        googleUpgrade={{
+          currentCapacity: 1,
+          nextCapacity: 2,
+          currentProductId: "family.1",
+          currentBasePlanId: "yearly",
+          nextProductId: "family.2",
+          nextBasePlanId: "yearly",
+          trialEndingToday: false,
+          pricePeriodLabel: "per month",
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("First name"), {
+      target: { value: "Testthree" },
+    });
+    fireEvent.change(screen.getByLabelText("Birthdate"), {
+      target: { value: "2009-05-04" },
+    });
+    // React resets the form after the refused action settles.
+    container.querySelector("form")!.reset();
+    await waitFor(() =>
+      expect(screen.getByTestId("google-upgrade-submit")).not.toBeDisabled(),
+    );
+    fireEvent.click(screen.getByTestId("google-upgrade-submit"));
+
+    await waitFor(() => expect(requestSubmitSpy).toHaveBeenCalled());
+    const data = submitted as FormData | null;
+    expect(data?.get("first_name")).toBe("Testthree");
+    expect(data?.get("birthdate")).toBe("2009-05-04");
+    expect(screen.queryByText("First name is required.")).toBeNull();
+    requestSubmitSpy.mockRestore();
+  });
+
   it("already-owned upgrade restore submits next-tier purchase first and only resubmits athlete after entitled next-tier verification", async () => {
     const playBilling = await import("@/lib/native/play-billing");
     const googleSubmit = await import("@/lib/actions/google-play-subscription");
