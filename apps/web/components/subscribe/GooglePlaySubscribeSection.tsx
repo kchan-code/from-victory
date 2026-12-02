@@ -38,7 +38,7 @@ type PurchaseState =
   | "no_purchases_to_restore";
 
 type GoogleManageState = {
-  statusLabel: "Active" | "Free trial";
+  statusLabel: "Active" | "Free trial" | "Canceled";
   productId: string;
   basePlanId: string;
   athleteCapacity: number;
@@ -47,6 +47,7 @@ type GoogleManageState = {
   priceSuffix: "/ month" | "/ year";
   expiresAtLabel: string | null;
   trial: boolean;
+  canceled?: boolean;
 };
 
 type Props = {
@@ -433,7 +434,22 @@ export function GooglePlaySubscribeSection({
             <span className="text-cream text-right">{manageState.statusLabel}</span>
             <span className="text-cream/60">Plan</span>
             <span className="text-cream text-right">{`${manageState.athleteCapacity} athlete${manageState.athleteCapacity === 1 ? "" : "s"}, ${manageState.interval === "month" ? "monthly" : "yearly"}`}</span>
-            {manageState.trial ? (
+            {manageState.canceled ? (
+              <>
+                {!manageState.trial && managePrice ? (
+                  <>
+                    <span className="text-cream/60">Price</span>
+                    <span className="text-cream text-right">{`${managePrice} ${manageState.priceSuffix}`}</span>
+                  </>
+                ) : null}
+                {manageState.expiresAtLabel ? (
+                  <>
+                    <span className="text-cream/60">Access ends</span>
+                    <span className="text-cream text-right">{manageState.expiresAtLabel}</span>
+                  </>
+                ) : null}
+              </>
+            ) : manageState.trial ? (
               <>
                 {managePrice ? (
                   <>
