@@ -64,6 +64,43 @@ export type Database = {
         }
         Relationships: []
       }
+      // FV-790: hand-added. Service-role-only alert-email dedup + daily cap.
+      ops_alert_dedup: {
+        Row: {
+          alert_key: string
+          last_sent_at: string
+          suppressed_count: number
+        }
+        Insert: {
+          alert_key: string
+          last_sent_at: string
+          suppressed_count?: number
+        }
+        Update: {
+          alert_key?: string
+          last_sent_at?: string
+          suppressed_count?: number
+        }
+        Relationships: []
+      }
+      ops_alert_daily: {
+        Row: {
+          day: string
+          sent_count: number
+          suppressed_count: number
+        }
+        Insert: {
+          day: string
+          sent_count?: number
+          suppressed_count?: number
+        }
+        Update: {
+          day?: string
+          sent_count?: number
+          suppressed_count?: number
+        }
+        Relationships: []
+      }
       // FV-14: hand-added. Confirm shape via `supabase gen types typescript
       // --linked` after `supabase db push` applies
       // 20260607000000_account_deletion_audit.sql to the linked project.
@@ -1083,6 +1120,12 @@ export type Database = {
           purpose: "invite" | "recovery"
           expires_at: string
         }[]
+      }
+      // FV-790: hand-added. Atomic alert-email limiter; returns
+      // 'send' | 'duplicate' | 'capped'. service_role only.
+      claim_ops_alert: {
+        Args: { p_key: string; p_dedup_seconds: number; p_daily_cap: number }
+        Returns: string
       }
       claim_athlete_invite: {
         Args: {

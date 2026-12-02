@@ -41,9 +41,10 @@ import { isRestrictedShell } from "@/lib/native-shell-restricted";
 import { getSubscribeEntitlementState } from "@/lib/subscriptions/subscribe-guard";
 import {
   GOOGLE_PLAY_CATALOG,
-  isGooglePlayCatalogActive,
 } from "@/lib/subscriptions/google-product-catalog";
 import { createClient } from "@/lib/supabase/server";
+import { isGooglePlayActiveForPayer } from "@/lib/subscriptions/google-play-pilot";
+import { isGooglePlayCatalogActive } from "@/lib/subscriptions/google-product-catalog";
 import { createServiceClient } from "@/lib/supabase/service";
 import { getDisplayedAppleProductIdResult } from "@/lib/subscriptions/apple";
 import { priceIdToLabel } from "@/lib/subscriptions/plans";
@@ -113,6 +114,7 @@ function isGoogleTrialActive(
 
 export default async function DashboardSettingsPage() {
   const { userId } = await requireParent();
+  const now = new Date();
 
   // Google Play "no in-app purchase" compliance: inside the Capacitor shell,
   // checkout.stripe.com has no reachable path (it's deliberately not in
@@ -129,7 +131,8 @@ export default async function DashboardSettingsPage() {
   const nativeShell = shellCapability !== null;
   const iosIap = shellCapability === "ios-iap";
   const androidPlayCatalogEnabled =
-    shellCapability === "android-play" && isGooglePlayCatalogActive();
+    shellCapability === "android-play" &&
+    (await isGooglePlayActiveForPayer(createServiceClient(), userId));
   let googleEntitlementState:
     | Awaited<ReturnType<typeof getSubscribeEntitlementState>>
     | null = null;
@@ -211,14 +214,32 @@ export default async function DashboardSettingsPage() {
   // a false "No active subscription." Display-only; never feeds a
   // capacity/trial/purchase decision (see the accessor's doc comment).
   const appleResult = iosIap
-    ? await getDisplayedAppleProductIdResult(createServiceClient(), userId)
-    : { productId: null, readError: false };
+    ? await getDisplayedAppleProductIdResult(
+        createServiceClient(),
+        userId,
+        now,
+        { includeBillingFields: true },
+      )
+    : { productId: null, readError: false, autoRenewStatus: null, expiresAt: null };
   const appleActive = appleResult.productId !== null;
   const appleReadError = appleResult.readError;
+  const appleStatusDetail = (() => {
+    const expiry = appleResult.expiresAt;
+    if (!expiry) return "Active";
+    const expiryMs = new Date(expiry).getTime();
+    const hasFutureExpiry = Number.isFinite(expiryMs) && expiryMs > now.getTime();
+    if (appleResult.autoRenewStatus === true && hasFutureExpiry && !appleResult.paymentLapsed) {
+      return `Renews ${formatDate(expiry)}`;
+    }
+    if (appleResult.autoRenewStatus === false && hasFutureExpiry) {
+      return `Canceled, access ends ${formatDate(expiry)}`;
+    }
+    return "Active";
+  })();
 
   let googleManageState:
     | {
-        statusLabel: "Active" | "Free trial";
+        statusLabel: "Active" | "Free trial" | "Canceled";
         productId: string;
         basePlanId: string;
         athleteCapacity: number;
@@ -227,6 +248,7 @@ export default async function DashboardSettingsPage() {
         priceSuffix: "/ month" | "/ year";
         expiresAtLabel: string | null;
         trial: boolean;
+        canceled: boolean;
       }
     | null = null;
   let googleStatusUnavailable = false;
@@ -259,9 +281,11 @@ export default async function DashboardSettingsPage() {
         } else {
           const { data: googleRows, error: googleRowsError } = await service
           .from("google_subscriptions")
-          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at")
+          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at, auto_renewing")
           .eq("payer_id", userId)
-          .eq("is_test_purchase", false);
+          // FV-669: pilot mode (public flag off) shows TEST rows only; public mode
+      // shows real rows only, as before.
+      .eq("is_test_purchase", !isGooglePlayCatalogActive());
           if (!googleRowsError && googleRows && googleRows.length > 0) {
             const levelRank = { full: 2, degraded: 1, blocked: 0 } as const;
             const sorted = [...googleRows]
@@ -294,8 +318,16 @@ export default async function DashboardSettingsPage() {
             );
             if (entry) {
               const trial = isGoogleTrialActive(current.offer_id, current.created_at, now);
+              // FV-792: cancelled in Play = auto_renewing false with a future end.
+              const expiresMs = current.expires_at
+                ? new Date(current.expires_at).getTime()
+                : NaN;
+              const canceled =
+                current.auto_renewing === false &&
+                Number.isFinite(expiresMs) &&
+                expiresMs > now.getTime();
               googleManageState = {
-                statusLabel: trial ? "Free trial" : "Active",
+                statusLabel: canceled ? "Canceled" : trial ? "Free trial" : "Active",
                 productId: current.product_id,
                 basePlanId: current.base_plan_id,
                 athleteCapacity: entry.athleteCapacity,
@@ -304,6 +336,7 @@ export default async function DashboardSettingsPage() {
                 priceSuffix: entry.interval === "month" ? "/ month" : "/ year",
                 expiresAtLabel: formatDate(current.expires_at),
                 trial,
+                canceled,
               };
             } else {
               googleStatusUnavailable = true;
@@ -450,20 +483,20 @@ export default async function DashboardSettingsPage() {
             /* Apple-entitled payer (record §4.4 — Apple precedence over any
                Stripe/comp status). Price-free, accurate status + an in-app
                manage entry: StoreKit purchases route through Apple's own
-               management surface, not Stripe's portal, so there is no
-               Stripe status label, no renews/ends date (not read from
-               `apple_subscriptions` here — that stays behind the
-               centralized accessor), and no web-browser steer. */
+               management surface, not Stripe's portal. Apple renewal/cancel
+               status copy is derived via the centralized accessor (not an
+               ad hoc table read on this page), and there is no web-browser
+               steer. */
             <div className="py-2">
               <div className="flex items-center justify-between gap-4 py-3 border-b border-hairline">
                 <p className="font-heading font-semibold text-[13px] text-cream/50 uppercase tracking-[0.12em]">
                   Status
                 </p>
                 <span
-                  className="flex-shrink-0 font-heading font-semibold text-[12px] text-gold bg-gold/10 rounded-full px-3 py-1"
+                  className="flex-shrink-0 font-heading font-semibold text-[12px] text-gold bg-gold/10 rounded-full px-3 py-1 text-right"
                   data-testid="subscription-status"
                 >
-                  Active
+                  {appleStatusDetail}
                 </span>
               </div>
               <p className="font-body text-cream/70 text-[15px] leading-relaxed my-4">

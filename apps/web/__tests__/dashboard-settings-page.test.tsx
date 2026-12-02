@@ -161,7 +161,7 @@ vi.mock("@/components/subscribe/GooglePlaySubscribeSection", () => ({
     entitledElsewhereProvider,
   }: {
     mode: string;
-    manageState?: { trial: boolean; statusLabel: string } | undefined;
+    manageState?: { trial: boolean; statusLabel: string; canceled?: boolean } | undefined;
     entitledElsewhereProvider?: string | undefined;
   }) => (
     <div
@@ -169,6 +169,7 @@ vi.mock("@/components/subscribe/GooglePlaySubscribeSection", () => ({
       data-mode={mode}
       data-trial={String(manageState?.trial ?? null)}
       data-status-label={String(manageState?.statusLabel ?? null)}
+      data-canceled={String(manageState?.canceled ?? null)}
       data-provider={String(entitledElsewhereProvider ?? null)}
     >
       {mode === "entitled_elsewhere"
@@ -873,5 +874,101 @@ describe("/dashboard/settings — android-play Google Play gating and trial wind
     expect(stub).toHaveAttribute("data-mode", "manage");
     expect(stub).toHaveAttribute("data-trial", "false");
     expect(stub).toHaveAttribute("data-status-label", "Active");
+  });
+
+  it("cancelled paid (auto_renewing false, future end) is flagged canceled", async () => {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({
+      status: "entitled",
+      provider: "google",
+    });
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({
+      data: [
+        {
+          product_id: "family.1",
+          base_plan_id: "yearly",
+          offer_id: null,
+          status: "active",
+          expires_at: "2099-01-01T00:00:00.000Z",
+          acknowledged: true,
+          auto_renewing: false,
+          created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+      error: null,
+    });
+
+    await renderPage();
+
+    const stub = screen.getByTestId("google-play-section-stub");
+    expect(stub).toHaveAttribute("data-trial", "false");
+    expect(stub).toHaveAttribute("data-status-label", "Canceled");
+    expect(stub).toHaveAttribute("data-canceled", "true");
+  });
+
+  it("cancelled trial is flagged canceled, not Free trial", async () => {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({
+      status: "entitled",
+      provider: "google",
+    });
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({
+      data: [
+        {
+          product_id: "family.1",
+          base_plan_id: "yearly",
+          offer_id: "trial-7d",
+          status: "active",
+          expires_at: "2099-01-01T00:00:00.000Z",
+          acknowledged: true,
+          auto_renewing: false,
+          created_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+      error: null,
+    });
+
+    await renderPage();
+
+    const stub = screen.getByTestId("google-play-section-stub");
+    expect(stub).toHaveAttribute("data-trial", "true");
+    expect(stub).toHaveAttribute("data-status-label", "Canceled");
+    expect(stub).toHaveAttribute("data-canceled", "true");
+  });
+
+  it("renewing paid is unchanged (not canceled)", async () => {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({
+      status: "entitled",
+      provider: "google",
+    });
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({
+      data: [
+        {
+          product_id: "family.1",
+          base_plan_id: "yearly",
+          offer_id: null,
+          status: "active",
+          expires_at: "2099-01-01T00:00:00.000Z",
+          acknowledged: true,
+          auto_renewing: true,
+          created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+      error: null,
+    });
+
+    await renderPage();
+
+    const stub = screen.getByTestId("google-play-section-stub");
+    expect(stub).toHaveAttribute("data-trial", "false");
+    expect(stub).toHaveAttribute("data-status-label", "Active");
+    expect(stub).toHaveAttribute("data-canceled", "false");
   });
 });
