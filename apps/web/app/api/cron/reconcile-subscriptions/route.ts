@@ -21,7 +21,7 @@
  * starved; they are reported as `deferred`. Re-running is idempotent.
  *
  *   - Google Play (only when GOOGLE_PLAY_CATALOG_ACTIVE is "1"; otherwise
- *     nothing below runs and the response is `{ stripe, apple }`): rows that can
+ *     nothing below runs and the response is `{ stripe, apple, appleProbe }`): rows that can
  *     still change and expire within 24h (or lapsed <= 30 days ago) are re-read
  *     from Google and written through the webhook's own path
  *     (lib/subscriptions/google-reconcile.ts, cap 100). Then the notification
@@ -54,9 +54,11 @@ import { deliverInBackground } from "@/lib/monitoring/deliver";
 import { notifyError } from "@/lib/monitoring/notify";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
+  probeAppleCredentials,
   reconcileApplePass,
   reconcileStripePass,
   TIME_BUDGET_MS,
+  type AppleProbe,
   type PassCounts,
 } from "@/lib/subscriptions/reconcile";
 import {
@@ -115,6 +117,14 @@ async function handleCronRequest(req: NextRequest) {
     apple = FAILED_PASS;
   }
 
+  // FV-798: with no rows checked the Apple credentials were never exercised;
+  // make one read-only call so a broken key surfaces. Skipped if the pass
+  // itself threw (its failure is already counted and alerted).
+  const appleProbe: AppleProbe =
+    apple.checked === 0 && apple.failed === 0
+      ? await probeAppleCredentials(service, deadlineMs)
+      : "skipped";
+
   // Google Play (FV-662/663): entirely skipped (no module load, no API call, no
   // DB access, no alert) unless the server flag is on. Runs after Stripe and
   // Apple and is fully isolated: nothing it does can change their results.
@@ -146,7 +156,7 @@ async function handleCronRequest(req: NextRequest) {
     // budget) must be visible, or a run that did nothing would look clean.
     (p) => p.corrected > 0 || p.failed > 0 || p.missing > 0 || p.deferred > 0,
   );
-  if (dirty) {
+  if (dirty || appleProbe === "failed") {
     const fmt = (p: PassCounts) =>
       `checked=${p.checked} corrected=${p.corrected} failed=${p.failed} missing=${p.missing} raced=${p.raced} deferred=${p.deferred}`;
     deliverInBackground(
@@ -156,6 +166,7 @@ async function handleCronRequest(req: NextRequest) {
         {
           stripe: fmt(stripe),
           apple: fmt(apple),
+          appleProbe,
           ...(google ? { google: fmt(google) } : {}),
         },
       ),
@@ -163,12 +174,14 @@ async function handleCronRequest(req: NextRequest) {
   }
 
   console.info(
-    `[cron/reconcile-subscriptions] done — stripe(${JSON.stringify(stripe)}) apple(${JSON.stringify(apple)})` +
+    `[cron/reconcile-subscriptions] done — stripe(${JSON.stringify(stripe)}) apple(${JSON.stringify(apple)}) appleProbe(${appleProbe})` +
       (google ? ` google(${JSON.stringify(google)}) googleStalled(${String(googleStalled)})` : ""),
   );
 
   return NextResponse.json(
-    google ? { stripe, apple, google, googleStalled: googleStalled ?? null } : { stripe, apple },
+    google
+      ? { stripe, apple, appleProbe, google, googleStalled: googleStalled ?? null }
+      : { stripe, apple, appleProbe },
   );
 }
 
