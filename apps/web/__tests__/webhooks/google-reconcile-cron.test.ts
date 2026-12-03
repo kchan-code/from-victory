@@ -18,6 +18,10 @@ vi.mock("@/lib/subscriptions/apple-lifecycle", () => ({
   reconcileAppleSubscription: vi.fn(),
 }));
 
+vi.mock("@/lib/subscriptions/apple-server", () => ({
+  getAllSubscriptionStatuses: vi.fn().mockResolvedValue([]),
+}));
+
 const processMock = vi.fn();
 vi.mock("@/lib/subscriptions/google-play-rtdn", () => ({
   processGoogleNotification: (...a: unknown[]) => processMock(...a),
@@ -105,7 +109,7 @@ describe("flag off (inert)", () => {
 
       const body = await (await GET(makeReq())).json();
 
-      expect(Object.keys(body).sort()).toEqual(["apple", "stripe"]);
+      expect(Object.keys(body).sort()).toEqual(["apple", "appleProbe", "stripe"]);
       expect(processMock).not.toHaveBeenCalled();
       expect(googleFromCalls).toBe(0);
       expect(notifyError).not.toHaveBeenCalled();
@@ -232,7 +236,7 @@ describe("pilot flag only (FV-669)", () => {
     process.env.GOOGLE_PLAY_PILOT_ACTIVE = "true";
     googleRows = [gRow()];
     const body = await (await GET(makeReq())).json();
-    expect(Object.keys(body).sort()).toEqual(["apple", "stripe"]);
+    expect(Object.keys(body).sort()).toEqual(["apple", "appleProbe", "stripe"]);
     expect(googleFromCalls).toBe(0);
     expect(processMock).not.toHaveBeenCalled();
   });
