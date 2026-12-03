@@ -644,7 +644,7 @@ export default function PrivacyPage() {
           Subscriptions section of Google Play, or Google will continue to bill you.
         </p>
         <p className="mt-3">
-          When that happens we also send ourselves an alert by email, through our email
+          When that happens we may also send ourselves an alert by email, through our email
           provider, so that we can follow up. If Google refused or did not answer the
           request, the alert contains, for each subscription: the name of our Android app,
           the plan, the Google order number of the most recent payment if we could read it,
