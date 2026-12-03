@@ -651,7 +651,7 @@ export default function PrivacyPage() {
           the subscription&apos;s status and end date as we last recorded them, and a short
           one-way code made from part of the Google purchase token. It does not contain your
           name, your email address, or your From Victory account identifier. Because it
-          contains a Google order number, it is the one record connected to your purchase
+          can contain a Google order number, it is the one record connected to your purchase
           that remains with us after your account is deleted. If instead we could not read
           our own records of your purchase, the alert says only that, and contains none of
           those details.
