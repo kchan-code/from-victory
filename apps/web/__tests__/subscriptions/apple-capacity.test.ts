@@ -41,6 +41,7 @@ import {
   getAppleProductCapacity,
   payerCapacityCeiling,
   assertAthleteCapacity,
+  getPayerCapacityCeiling,
   getCapacityAppleProductId,
   isStrictAppleCapacityUpgrade,
   type AppleTierCeiling,
@@ -50,6 +51,7 @@ import { APPLE_PRODUCT_CATALOG } from "@/lib/subscriptions/apple-product-catalog
 const PAYER_ID = "eeeeeeee-0000-4000-8000-000000000005";
 const CATALOG_FLAG = "APPLE_CATALOG_ACTIVE";
 const GOOGLE_CATALOG_FLAG = "GOOGLE_PLAY_CATALOG_ACTIVE";
+const GOOGLE_PILOT_FLAG = "GOOGLE_PLAY_PILOT_ACTIVE";
 
 beforeEach(() => {
   getActiveAppleProductIdMock.mockReset();
@@ -62,6 +64,7 @@ beforeEach(() => {
   hasActiveCompGrantMock.mockResolvedValue(false);
   delete process.env[CATALOG_FLAG];
   delete process.env[GOOGLE_CATALOG_FLAG];
+  delete process.env[GOOGLE_PILOT_FLAG];
 });
 
 // ---------------------------------------------------------------------------
@@ -450,5 +453,77 @@ describe("getCapacityAppleProductId (FV-745)", () => {
     });
     const { service } = serviceWithStripe({ data: { status: "active" }, error: null });
     expect(await assertAthleteCapacity(service, PAYER_ID, 99)).toEqual({ allowed: true });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FV-794 — pilot payers get the same Google ceiling as public mode
+// ---------------------------------------------------------------------------
+
+function googleServiceDouble(opts: { allowlisted: boolean; isTestRow: boolean }) {
+  return {
+    from: (table: string) => {
+      if (table === "google_license_testers") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: opts.allowlisted ? { payer_id: PAYER_ID } : null,
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "google_subscriptions") {
+        // Mirrors the real filter: pilot mode adds .eq("is_test_purchase", true).
+        const rows = opts.isTestRow
+          ? [{ product_id: "family.1", status: "active", expires_at: "2099-01-01T00:00:00.000Z" }]
+          : [];
+        const result = { data: rows, error: null };
+        const q: { eq: () => typeof q; then: (r: (v: typeof result) => void) => void } = {
+          eq: () => q,
+          then: (resolve) => resolve(result),
+        };
+        return { select: () => q };
+      }
+      throw new Error(`unexpected table: ${table}`);
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reason: test double only
+  } as any;
+}
+
+describe("assertAthleteCapacity — Google pilot (FV-794)", () => {
+  it("pilot on + allowlisted payer on family.1: second athlete is refused", async () => {
+    process.env[GOOGLE_PILOT_FLAG] = "1";
+    const service = googleServiceDouble({ allowlisted: true, isTestRow: true });
+    expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBe(1);
+    expect(await assertAthleteCapacity(service, PAYER_ID, 1)).toEqual({
+      allowed: false,
+      reason: "capacity_reached",
+    });
+  });
+
+  it("pilot on + non-allowlisted payer: uncapped", async () => {
+    process.env[GOOGLE_PILOT_FLAG] = "1";
+    const service = googleServiceDouble({ allowlisted: false, isTestRow: true });
+    expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBeNull();
+    expect(await assertAthleteCapacity(service, PAYER_ID, 3)).toEqual({ allowed: true });
+  });
+
+  it("public flag on: capped", async () => {
+    process.env[GOOGLE_CATALOG_FLAG] = "1";
+    const service = googleServiceDouble({ allowlisted: false, isTestRow: true });
+    expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBe(1);
+    expect(await assertAthleteCapacity(service, PAYER_ID, 1)).toEqual({
+      allowed: false,
+      reason: "capacity_reached",
+    });
+  });
+
+  it("both flags off: uncapped", async () => {
+    const service = googleServiceDouble({ allowlisted: true, isTestRow: true });
+    expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBeNull();
+    expect(await assertAthleteCapacity(service, PAYER_ID, 3)).toEqual({ allowed: true });
   });
 });

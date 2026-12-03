@@ -38,10 +38,20 @@ import { requireParent } from "@/lib/auth/guards";
 import { getDigestOptOut } from "@/lib/actions/digest-preferences";
 import { getRequestShellCapability } from "@/lib/native-shell";
 import { isRestrictedShell } from "@/lib/native-shell-restricted";
+import { getSubscribeEntitlementState } from "@/lib/subscriptions/subscribe-guard";
+import {
+  GOOGLE_PLAY_CATALOG,
+} from "@/lib/subscriptions/google-product-catalog";
 import { createClient } from "@/lib/supabase/server";
+import { isGooglePlayActiveForPayer } from "@/lib/subscriptions/google-play-pilot";
+import { isGooglePlayCatalogActive } from "@/lib/subscriptions/google-product-catalog";
 import { createServiceClient } from "@/lib/supabase/service";
 import { getDisplayedAppleProductIdResult } from "@/lib/subscriptions/apple";
 import { priceIdToLabel } from "@/lib/subscriptions/plans";
+import { GooglePlaySubscribeSection } from "@/components/subscribe/GooglePlaySubscribeSection";
+import { getGoogleEntitlementSnapshotForPayer } from "@/lib/subscriptions/google";
+import { googleSubscriptionAccessLevel } from "@/lib/subscriptions/google-access-level";
+import type { GoogleSubscriptionStatus } from "@/lib/subscriptions/google-access-level";
 
 export const metadata = {
   title: "Account settings",
@@ -86,12 +96,25 @@ function statusLabel(status: string): string {
   }
 }
 
+function isGoogleTrialActive(
+  offerId: string | null,
+  createdAt: string | null | undefined,
+  now: Date,
+): boolean {
+  if (offerId !== "trial-7d" || !createdAt) return false;
+  const createdMs = new Date(createdAt).getTime();
+  if (!Number.isFinite(createdMs)) return false;
+  const trialWindowMs = 7 * 24 * 60 * 60 * 1000;
+  return now.getTime() - createdMs < trialWindowMs;
+}
+
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
 export default async function DashboardSettingsPage() {
   const { userId } = await requireParent();
+  const now = new Date();
 
   // Google Play "no in-app purchase" compliance: inside the Capacitor shell,
   // checkout.stripe.com has no reachable path (it's deliberately not in
@@ -106,8 +129,24 @@ export default async function DashboardSettingsPage() {
   // NEW three-way branch to the "no subscription yet" entry link only.
   const shellCapability = await getRequestShellCapability();
   const nativeShell = shellCapability !== null;
-  const legacyNative = isRestrictedShell(shellCapability);
   const iosIap = shellCapability === "ios-iap";
+  const androidPlayCatalogEnabled =
+    shellCapability === "android-play" &&
+    (await isGooglePlayActiveForPayer(createServiceClient(), userId));
+  let googleEntitlementState:
+    | Awaited<ReturnType<typeof getSubscribeEntitlementState>>
+    | null = null;
+  if (androidPlayCatalogEnabled) {
+    googleEntitlementState = await getSubscribeEntitlementState(userId);
+  }
+  const googlePlayUiEnabled =
+    androidPlayCatalogEnabled &&
+    googleEntitlementState !== null &&
+    (googleEntitlementState.status === "not_entitled" ||
+      (googleEntitlementState.status === "entitled" &&
+        googleEntitlementState.provider === "google"));
+  const legacyNative =
+    isRestrictedShell(shellCapability) && !googlePlayUiEnabled;
 
   // Read the parent's own email from the authenticated session. This is the
   // parent's real account email — not an athlete synthetic address. We read it
@@ -175,10 +214,143 @@ export default async function DashboardSettingsPage() {
   // a false "No active subscription." Display-only; never feeds a
   // capacity/trial/purchase decision (see the accessor's doc comment).
   const appleResult = iosIap
-    ? await getDisplayedAppleProductIdResult(createServiceClient(), userId)
-    : { productId: null, readError: false };
+    ? await getDisplayedAppleProductIdResult(
+        createServiceClient(),
+        userId,
+        now,
+        { includeBillingFields: true },
+      )
+    : { productId: null, readError: false, autoRenewStatus: null, expiresAt: null };
   const appleActive = appleResult.productId !== null;
   const appleReadError = appleResult.readError;
+  const appleStatusDetail = (() => {
+    const expiry = appleResult.expiresAt;
+    if (!expiry) return "Active";
+    const expiryMs = new Date(expiry).getTime();
+    const hasFutureExpiry = Number.isFinite(expiryMs) && expiryMs > now.getTime();
+    if (appleResult.autoRenewStatus === true && hasFutureExpiry && !appleResult.paymentLapsed) {
+      return `Renews ${formatDate(expiry)}`;
+    }
+    if (appleResult.autoRenewStatus === false && hasFutureExpiry) {
+      return `Canceled, access ends ${formatDate(expiry)}`;
+    }
+    return "Active";
+  })();
+
+  let googleManageState:
+    | {
+        statusLabel: "Active" | "Free trial" | "Canceled";
+        productId: string;
+        basePlanId: string;
+        athleteCapacity: number;
+        interval: "month" | "year";
+        offerId: string | null;
+        priceSuffix: "/ month" | "/ year";
+        expiresAtLabel: string | null;
+        trial: boolean;
+        canceled: boolean;
+      }
+    | null = null;
+  let googleStatusUnavailable = false;
+  let googleEntitledElsewhereProvider: "stripe" | "apple" | null = null;
+  if (androidPlayCatalogEnabled) {
+    const entitlement =
+      googleEntitlementState ??
+      (await getSubscribeEntitlementState(userId));
+    if (
+      entitlement.status === "entitled" &&
+      (entitlement.provider === "stripe" || entitlement.provider === "apple")
+    ) {
+      googleEntitledElsewhereProvider = entitlement.provider;
+    }
+    if (googlePlayUiEnabled && entitlement.status === "entitled") {
+      if (entitlement.provider === "google") {
+        const service = createServiceClient();
+        const now = new Date();
+        const snapshot = await getGoogleEntitlementSnapshotForPayer(
+          service,
+          userId,
+          now,
+        );
+        if (
+          snapshot.readError ||
+          snapshot.level === "blocked" ||
+          snapshot.activeProductId === null
+        ) {
+          googleStatusUnavailable = true;
+        } else {
+          const { data: googleRows, error: googleRowsError } = await service
+          .from("google_subscriptions")
+          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at, auto_renewing")
+          .eq("payer_id", userId)
+          // FV-669: pilot mode (public flag off) shows TEST rows only; public mode
+      // shows real rows only, as before.
+      .eq("is_test_purchase", !isGooglePlayCatalogActive());
+          if (!googleRowsError && googleRows && googleRows.length > 0) {
+            const levelRank = { full: 2, degraded: 1, blocked: 0 } as const;
+            const sorted = [...googleRows]
+              .filter((row) => row.product_id === snapshot.activeProductId)
+              .sort((a, b) => {
+                const aLevel = googleSubscriptionAccessLevel(
+                  a.status as GoogleSubscriptionStatus,
+                  a.expires_at,
+                  now,
+                );
+                const bLevel = googleSubscriptionAccessLevel(
+                  b.status as GoogleSubscriptionStatus,
+                  b.expires_at,
+                  now,
+                );
+                const levelDelta = levelRank[bLevel] - levelRank[aLevel];
+                if (levelDelta !== 0) return levelDelta;
+                const expiryDelta =
+                  (b.expires_at ? new Date(b.expires_at).getTime() : 0) -
+                  (a.expires_at ? new Date(a.expires_at).getTime() : 0);
+                if (expiryDelta !== 0) return expiryDelta;
+                return Number(b.acknowledged) - Number(a.acknowledged);
+              });
+            const current = sorted[0] ?? null;
+            if (current) {
+            const entry = GOOGLE_PLAY_CATALOG.find(
+              (catalogEntry) =>
+                catalogEntry.productId === current.product_id &&
+                catalogEntry.basePlanId === current.base_plan_id,
+            );
+            if (entry) {
+              const trial = isGoogleTrialActive(current.offer_id, current.created_at, now);
+              // FV-792: cancelled in Play = auto_renewing false with a future end.
+              const expiresMs = current.expires_at
+                ? new Date(current.expires_at).getTime()
+                : NaN;
+              const canceled =
+                current.auto_renewing === false &&
+                Number.isFinite(expiresMs) &&
+                expiresMs > now.getTime();
+              googleManageState = {
+                statusLabel: canceled ? "Canceled" : trial ? "Free trial" : "Active",
+                productId: current.product_id,
+                basePlanId: current.base_plan_id,
+                athleteCapacity: entry.athleteCapacity,
+                interval: entry.interval,
+                offerId: current.offer_id,
+                priceSuffix: entry.interval === "month" ? "/ month" : "/ year",
+                expiresAtLabel: formatDate(current.expires_at),
+                trial,
+                canceled,
+              };
+            } else {
+              googleStatusUnavailable = true;
+            }
+            } else {
+              googleStatusUnavailable = true;
+            }
+          } else {
+            googleStatusUnavailable = true;
+          }
+        }
+      }
+    }
+  }
 
   // Digest opt-out preference (FV-226).
   const digestOptOut = await getDigestOptOut();
@@ -283,24 +455,48 @@ export default async function DashboardSettingsPage() {
             Subscription
           </h2>
 
-          {iosIap && appleActive ? (
+          {googlePlayUiEnabled && googleManageState ? (
+            <GooglePlaySubscribeSection
+              mode="manage"
+              manageState={googleManageState}
+              catalog={GOOGLE_PLAY_CATALOG.map((entry) => ({
+                productId: entry.productId,
+                basePlanId: entry.basePlanId,
+                athleteCapacity: entry.athleteCapacity,
+                interval: entry.interval,
+                trialOfferId: entry.trialOfferId,
+              }))}
+            />
+          ) : androidPlayCatalogEnabled && googleEntitledElsewhereProvider ? (
+            <GooglePlaySubscribeSection
+              mode="entitled_elsewhere"
+              entitledElsewhereProvider={googleEntitledElsewhereProvider}
+              catalog={GOOGLE_PLAY_CATALOG.map((entry) => ({
+                productId: entry.productId,
+                basePlanId: entry.basePlanId,
+                athleteCapacity: entry.athleteCapacity,
+                interval: entry.interval,
+                trialOfferId: entry.trialOfferId,
+              }))}
+            />
+          ) : iosIap && appleActive ? (
             /* Apple-entitled payer (record §4.4 — Apple precedence over any
                Stripe/comp status). Price-free, accurate status + an in-app
                manage entry: StoreKit purchases route through Apple's own
-               management surface, not Stripe's portal, so there is no
-               Stripe status label, no renews/ends date (not read from
-               `apple_subscriptions` here — that stays behind the
-               centralized accessor), and no web-browser steer. */
+               management surface, not Stripe's portal. Apple renewal/cancel
+               status copy is derived via the centralized accessor (not an
+               ad hoc table read on this page), and there is no web-browser
+               steer. */
             <div className="py-2">
               <div className="flex items-center justify-between gap-4 py-3 border-b border-hairline">
                 <p className="font-heading font-semibold text-[13px] text-cream/50 uppercase tracking-[0.12em]">
                   Status
                 </p>
                 <span
-                  className="flex-shrink-0 font-heading font-semibold text-[12px] text-gold bg-gold/10 rounded-full px-3 py-1"
+                  className="flex-shrink-0 font-heading font-semibold text-[12px] text-gold bg-gold/10 rounded-full px-3 py-1 text-right"
                   data-testid="subscription-status"
                 >
-                  Active
+                  {appleStatusDetail}
                 </span>
               </div>
               <p className="font-body text-cream/70 text-[15px] leading-relaxed my-4">
@@ -378,7 +574,7 @@ export default async function DashboardSettingsPage() {
                 )}
               </div>
             </>
-          ) : iosIap && appleReadError ? (
+          ) : googleStatusUnavailable || (iosIap && appleReadError) ? (
             /* FV-580: no Stripe row exists AND the Apple status read failed —
                we genuinely don't know whether this payer is Apple-entitled.
                Rendering the no-subscription "Choose a plan" branch here would
@@ -452,6 +648,32 @@ export default async function DashboardSettingsPage() {
           </h2>
 
           <DigestToggle initialOptOut={digestOptOut} />
+        </section>
+
+        {/* ------------------------------------------------------------------ */}
+        {/* Help section (FV-766) — parent-only page; same-tab next/link so it */}
+        {/* stays inside the native shell's allowed origin.                     */}
+        {/* ------------------------------------------------------------------ */}
+        <section
+          aria-labelledby="help-heading"
+          className="mb-8 bg-charcoal border border-hairline rounded-2xl px-5 py-6"
+        >
+          <h2
+            id="help-heading"
+            className="font-mono font-semibold uppercase tracking-[0.18em] text-[10px] text-gold mb-5"
+          >
+            Help
+          </h2>
+          <Link
+            href="/help"
+            data-testid="settings-help-link"
+            className="flex items-center justify-between min-h-[44px] font-heading font-semibold text-[15px] text-cream/80 hover:text-cream transition-colors duration-fast ease-out no-underline"
+          >
+            <span>Billing, sign-in, and account help</span>
+            <span className="text-cream/55" aria-hidden="true">
+              &#8594;
+            </span>
+          </Link>
         </section>
 
         {/* ------------------------------------------------------------------ */}

@@ -154,6 +154,17 @@ public class PlayBillingLogicTest {
         assertEquals("family.1", o.productId);
     }
 
+    @Test
+    public void purchasesUpdatedCode3IsPaymentNotCompletedButSetupCode3StaysUnavailable() {
+        assertEquals("payment_not_completed",
+            PlayBillingLogic.outcomeFromPurchasesUpdated(3, null, "family.1", false).status);
+        assertEquals("payment_not_completed",
+            PlayBillingLogic.outcomeFromPurchasesUpdated(3, null, "family.2", true).status);
+        // Connect / query / launch failures use statusForResponseCode and keep "unavailable".
+        assertEquals("unavailable", PlayBillingLogic.statusForResponseCode(3));
+        assertEquals("unavailable", PlayBillingLogic.listErrorForResponseCode(3));
+    }
+
     @Test public void shapesPendingCancelledAndErrors() {
         assertEquals("pending", PlayBillingLogic.outcomeFromPurchasesUpdated(
             0, Collections.singletonList(purchase(2, "tok", "family.1")), "family.1", false).status);

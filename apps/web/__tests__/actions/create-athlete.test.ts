@@ -18,7 +18,7 @@
  * redirect("/dashboard") after a successful insert.
  */
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
 // Module mocks (declared before any import of the module under test)
@@ -31,8 +31,18 @@ vi.mock("server-only", () => ({}));
 const shellCapabilityMock = vi.fn(
   () => null as "legacy-native" | "ios-iap" | "android-play" | null,
 );
+const subscribeEntitlementStateMock = vi.fn(
+  async () => ({ status: "not_entitled", provider: null }) as {
+    status: "entitled" | "not_entitled" | "unknown";
+    provider: "google" | "stripe" | "apple" | "comp" | null;
+  },
+);
 vi.mock("@/lib/native-shell", () => ({
   getRequestShellCapability: () => shellCapabilityMock(),
+}));
+vi.mock("@/lib/subscriptions/subscribe-guard", () => ({
+  getSubscribeEntitlementState: (..._args: unknown[]) =>
+    subscribeEntitlementStateMock(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -113,6 +123,7 @@ vi.mock("@/lib/monitoring/notify", () => ({
 let profileInsertPayload: Record<string, unknown> | null = null;
 let profileInsertError: { message: string } | null = null;
 let linkInsertError: { message: string } | null = null;
+let pilotTesterRow: { payer_id: string } | null = null;
 
 function makeServiceMock() {
   return {
@@ -144,6 +155,16 @@ function makeServiceMock() {
           // capacity gate) uses .select(..., { count, head }).eq(...).
           select: () => ({
             eq: async () => ({ count: 0, error: null }),
+          }),
+        };
+      }
+      // FV-669: the pilot allowlist lookup (google_license_testers).
+      if (table === "google_license_testers") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: pilotTesterRow, error: null }),
+            }),
           }),
         };
       }
@@ -196,6 +217,10 @@ function makeFormData(
 
 beforeEach(() => {
   shellCapabilityMock.mockReturnValue(null);
+  subscribeEntitlementStateMock.mockResolvedValue({
+    status: "not_entitled",
+    provider: null,
+  });
   lastServiceMockInstance = null;
   profileInsertPayload = null;
   profileInsertError = null;
@@ -209,6 +234,7 @@ beforeEach(() => {
     items: { data: [{ id: "si_existing_item" }] },
   });
   stripeSubscriptionsUpdateMock = vi.fn(async (..._args: unknown[]) => ({}));
+  delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
 });
 
 // ===========================================================================
@@ -492,7 +518,7 @@ describe("createAthlete — legacy-native shell guard (FV-622)", () => {
 });
 
 describe("createAthlete — android-play shell guard (FV-659)", () => {
-  it("android-play: refuses with website guidance before any DB or Stripe side effect, exactly like legacy-native", async () => {
+  it("android-play flag off: refuses with website guidance before any DB or Stripe side effect, exactly like legacy-native", async () => {
     shellCapabilityMock.mockReturnValue("android-play");
     trialConversionStateResult = {
       kind: "stripe_trial",
@@ -516,5 +542,109 @@ describe("createAthlete — android-play shell guard (FV-659)", () => {
     expect(stripeSubscriptionsRetrieveMock).not.toHaveBeenCalled();
     expect(stripeSubscriptionsUpdateMock).not.toHaveBeenCalled();
     expect(syncAthleteQuantityMock).not.toHaveBeenCalled();
+  });
+
+  it("android-play flag on + not_entitled: allows create without Stripe sync", async () => {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({
+      status: "not_entitled",
+      provider: null,
+    });
+
+    await expect(createAthlete(null, makeFormData())).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+    expect(profileInsertPayload).not.toBeNull();
+    expect(syncAthleteQuantityMock).not.toHaveBeenCalled();
+  });
+
+  it("android-play flag on + google entitlement never calls Stripe APIs even when a Stripe trial row exists", async () => {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({
+      status: "entitled",
+      provider: "google",
+    });
+    trialConversionStateResult = {
+      kind: "stripe_trial",
+      stripeSubscriptionId: "sub_trial_123",
+      currentAthleteCount: 2,
+      trialEndsAt: "2026-12-01T00:00:00Z",
+    };
+
+    await expect(
+      createAthlete(null, makeFormData({ trialConversionConfirmed: "true" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(profileInsertPayload).not.toBeNull();
+    expect(getTrialConversionStateMock).not.toHaveBeenCalled();
+    expect(stripeSubscriptionsRetrieveMock).not.toHaveBeenCalled();
+    expect(stripeSubscriptionsUpdateMock).not.toHaveBeenCalled();
+    expect(syncAthleteQuantityMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["stripe", "apple", "comp"] as const)(
+    "android-play flag on + %s entitlement keeps website guidance and blocks side effects",
+    async (provider) => {
+      process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+      shellCapabilityMock.mockReturnValue("android-play");
+      subscribeEntitlementStateMock.mockResolvedValue({
+        status: "entitled",
+        provider,
+      });
+
+      const result = await createAthlete(null, makeFormData());
+
+      expect(result).toEqual({
+        ok: false,
+        error: "Add athletes from a web browser at fromvictoryapp.com.",
+      });
+      expect(lastServiceMockInstance).toBeNull();
+      expect(syncAthleteQuantityMock).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("createAthlete — account-only Play pilot (FV-669)", () => {
+  beforeEach(() => {
+    process.env.GOOGLE_PLAY_PILOT_ACTIVE = "1";
+    pilotTesterRow = null;
+    shellCapabilityMock.mockReturnValue("android-play");
+  });
+  afterEach(() => {
+    delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+    pilotTesterRow = null;
+  });
+
+  it("pilot on, payer NOT allowlisted: website guidance, no athlete created, no Stripe", async () => {
+    const result = await createAthlete(null, makeFormData());
+    expect(result).toEqual({
+      ok: false,
+      error: "Add athletes from a web browser at fromvictoryapp.com.",
+    });
+    expect(profileInsertPayload).toBeNull();
+    expect(syncAthleteQuantityMock).not.toHaveBeenCalled();
+    expect(getTrialConversionStateMock).not.toHaveBeenCalled();
+  });
+
+  it("pilot on, allowlisted payer, not_entitled: allowed, no Stripe sync", async () => {
+    pilotTesterRow = { payer_id: "parent-1" };
+    await expect(createAthlete(null, makeFormData())).rejects.toThrow("NEXT_REDIRECT");
+    expect(profileInsertPayload).not.toBeNull();
+    expect(syncAthleteQuantityMock).not.toHaveBeenCalled();
+    expect(getTrialConversionStateMock).not.toHaveBeenCalled();
+  });
+
+  it("pilot flag not exactly \"1\": website guidance and no allowlist lookup", async () => {
+    process.env.GOOGLE_PLAY_PILOT_ACTIVE = "true";
+    pilotTesterRow = { payer_id: "parent-1" };
+    const result = await createAthlete(null, makeFormData());
+    expect(result).toEqual({
+      ok: false,
+      error: "Add athletes from a web browser at fromvictoryapp.com.",
+    });
+    expect(lastServiceMockInstance).toBeNull();
+    expect(profileInsertPayload).toBeNull();
   });
 });
