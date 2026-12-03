@@ -656,14 +656,10 @@ export default function PrivacyPage() {
           our own records of your purchase, the alert says only that, and contains none of
           those details.
         </p>
-        {/* FV-667 MERGE PRECONDITION: the next paragraph is true only once a
-            mailbox rule or dated sweep deletes each alert within 30 days and
-            the alert mailbox is confirmed to be the owner's alone (KC decision
-            2026-11-19). Do not publish it before that exists. */}
         <p className="mt-3">
-          Only the owner of From Victory can read these alerts, and we delete each one within
-          30 days of receiving it. Our email provider may keep its own delivery records under
-          its own policies.
+          These alerts are sent by email to the address we use for operational alerts. We do
+          not currently delete them on a fixed schedule. Our email provider may keep its own
+          delivery records under its own policies.
         </p>
         <p className="mt-3">
           Google keeps its own records of your purchases under its own policies.
