@@ -640,7 +640,7 @@ export default function PrivacyPage() {
         </p>
         <p className="mt-3">
           If we cannot confirm that Google stopped the renewal, a message on the screen tells
-          you so when the deletion finishes. In that case, cancel the subscription in the
+          you to check or cancel the subscription in Google Play when the deletion finishes. In that case, cancel the subscription in the
           Subscriptions section of Google Play, or Google will continue to bill you.
         </p>
         <p className="mt-3">
