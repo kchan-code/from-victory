@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getResendClient } from "@/lib/email/resend";
+import { claimAlert } from "@/lib/monitoring/alert-limiter";
 
 /**
  * Fire-and-forget error alert via Resend.
@@ -35,6 +36,21 @@ export async function notifyError(
   const to = process.env.ALERT_EMAIL_TO;
   const from = process.env.ALERT_EMAIL_FROM;
   if (!to || !from) return;
+
+  // FV-790: durable dedup (one email per label per hour) + global daily cap,
+  // decided by one atomic Postgres call. Fails CLOSED: only "send" emails;
+  // a limiter error suppresses. Logs reason + label only.
+  const decision = await claimAlert(label);
+  if (decision === "limiter_error") {
+    console.error("[ops-alert] limiter unavailable");
+  }
+  if (decision !== "send") {
+    console.warn("[ops-alert] email suppressed", {
+      reason: decision,
+      label: label.slice(0, 200),
+    });
+    return;
+  }
 
   const env =
     process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown";

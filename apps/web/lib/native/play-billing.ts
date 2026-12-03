@@ -99,6 +99,8 @@ export function isPlayBillingBridgeAvailable(): boolean {
 export type PlayBillingError =
   | "already_owned"
   | "unavailable"
+  /** Play showed the purchase sheet and the payment did not go through (native builds 14+). */
+  | "payment_not_completed"
   | "network"
   | "developer_error"
   | "unknown"
@@ -176,6 +178,7 @@ export type PlayManageResult = { ok: true } | { ok: false; error: PlayBillingErr
 const KNOWN_ERRORS: readonly PlayBillingError[] = [
   "already_owned",
   "unavailable",
+  "payment_not_completed",
   "network",
   "developer_error",
   "unknown",

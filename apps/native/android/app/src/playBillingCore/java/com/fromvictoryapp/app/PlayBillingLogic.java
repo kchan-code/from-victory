@@ -53,6 +53,9 @@ final class PlayBillingLogic {
     static final String ST_DEFERRED = "deferred";
     static final String ST_ALREADY_OWNED = "already_owned";
     static final String ST_UNAVAILABLE = "unavailable";
+    // Code 3 returned AFTER the purchase sheet was shown (purchases-updated callback): the payment did
+    // not go through. Distinct from ST_UNAVAILABLE, which means Play Billing could not be reached/set up.
+    static final String ST_PAYMENT_NOT_COMPLETED = "payment_not_completed";
     static final String ST_NETWORK = "network";
     static final String ST_DEVELOPER_ERROR = "developer_error";
     static final String ST_UNKNOWN = "unknown";
@@ -211,6 +214,9 @@ final class PlayBillingLogic {
      */
     static Outcome outcomeFromPurchasesUpdated(
             int responseCode, List<PurchaseInfo> purchases, String productId, boolean deferredReplacement) {
+        // The sheet was shown, so BILLING_UNAVAILABLE here is a failed payment (e.g. a declined test
+        // instrument), not a device without Play Billing. Connect/query/launch failures keep "unavailable".
+        if (responseCode == RC_BILLING_UNAVAILABLE) return new Outcome(ST_PAYMENT_NOT_COMPLETED, null, null);
         if (responseCode != RC_OK) return new Outcome(statusForResponseCode(responseCode), null, null);
         boolean sawPending = false;
         PurchaseInfo other = null;

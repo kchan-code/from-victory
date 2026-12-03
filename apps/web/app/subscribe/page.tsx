@@ -8,6 +8,7 @@ import { getRequestShellCapability } from "@/lib/native-shell";
 import { isRestrictedShell } from "@/lib/native-shell-restricted";
 import {
   getActiveAppleProductId,
+  hasAnyAppleSubscriptionHistory,
   hasEverHeldAppleEntitlement,
 } from "@/lib/subscriptions/apple";
 import { capacityForAppleProduct } from "@/lib/subscriptions/apple-capacity";
@@ -15,14 +16,18 @@ import { getConfiguredAppleProducts } from "@/lib/subscriptions/apple-products";
 import { getParentAccessLevel } from "@/lib/subscriptions/access";
 import { isSubscriptionEnforcementEnabled } from "@/lib/subscriptions/enforce";
 import { hasEverHeldGoogleEntitlement } from "@/lib/subscriptions/google";
-import { isGooglePlayCatalogActive } from "@/lib/subscriptions/google-product-catalog";
+import {
+  GOOGLE_PLAY_CATALOG,
+} from "@/lib/subscriptions/google-product-catalog";
 import { getPayerBillingIssue } from "@/lib/subscriptions/billing-issue";
 import { PaymentIssueNotice } from "@/components/billing/PaymentIssueNotice";
 import { getSubscribeEntitlementState } from "@/lib/subscriptions/subscribe-guard";
 import { createClient } from "@/lib/supabase/server";
+import { isGooglePlayActiveForPayer } from "@/lib/subscriptions/google-play-pilot";
 import { createServiceClient } from "@/lib/supabase/service";
 import { SubscribeForm } from "@/components/subscribe/SubscribeForm";
 import { AppleSubscribeSection } from "@/components/subscribe/AppleSubscribeSection";
+import { GooglePlaySubscribeSection } from "@/components/subscribe/GooglePlaySubscribeSection";
 import { ClearOfflinePregameOnMount } from "@/components/pregame/ClearOfflinePregameOnMount";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 
@@ -77,6 +82,7 @@ export default async function SubscribePage(props: Props) {
   // or unknown-status payer never reaches the trial banner or SubscribeForm,
   // so skip these reads entirely rather than run them for no reason.
   let trialEligible = false;
+  let parentAthleteCount: number | null = null;
   if (entitlementState.status === "not_entitled") {
     // Derive trial eligibility server-side: no existing subscriptions row →
     // first-time subscriber → eligible. Reuses the same RLS-scoped client pattern
@@ -111,6 +117,7 @@ export default async function SubscribePage(props: Props) {
         .from("parent_athlete_links")
         .select("athlete_id", { count: "exact", head: true })
         .eq("parent_id", userId);
+      parentAthleteCount = athleteCountResult.count ?? 0;
       trialQuantityEligible =
         athleteCountResult.error === null &&
         (athleteCountResult.count ?? 0) <= 1;
@@ -122,9 +129,9 @@ export default async function SubscribePage(props: Props) {
     let googleEverHeld = false;
     let providerHistoryReadError = false;
     if (
-      isGooglePlayCatalogActive() &&
       subReadError === null &&
-      !hadStripeSubscriptionBeforeCheckout
+      !hadStripeSubscriptionBeforeCheckout &&
+      (await isGooglePlayActiveForPayer(createServiceClient(), userId))
     ) {
       try {
         const service = createServiceClient();
@@ -166,7 +173,41 @@ export default async function SubscribePage(props: Props) {
   // purchase surface ("ios-iap") from every other/older native shell
   // ("legacy-native", restricted, unchanged) — see getRequestShellCapability().
   const shellCapability = await getRequestShellCapability();
+  const androidPlayCatalogEnabled =
+    shellCapability === "android-play" &&
+    (await isGooglePlayActiveForPayer(createServiceClient(), userId));
+  const googlePlayUiEnabled =
+    androidPlayCatalogEnabled &&
+    (entitlementState.status === "not_entitled" ||
+      (entitlementState.status === "entitled" &&
+        entitlementState.provider === "google"));
   const nativeShell = shellCapability !== null;
+  let hasPriorAppleSubscription = false;
+  if (shellCapability === "ios-iap" && entitlementState.status === "not_entitled") {
+    try {
+      hasPriorAppleSubscription = await hasAnyAppleSubscriptionHistory(
+        createServiceClient(),
+        userId,
+      );
+    } catch (error) {
+      console.error(
+        "[subscribe] Apple subscription history read failed; defaulting to first-time copy.",
+        error,
+      );
+      // Fail open for copy only: if this read fails, keep first-time wording.
+      hasPriorAppleSubscription = false;
+    }
+  }
+
+  if (googlePlayUiEnabled && !isAdult && parentAthleteCount === null) {
+    const supabase = await createClient();
+    const athleteCountResult = await supabase
+      .from("parent_athlete_links")
+      .select("athlete_id", { count: "exact", head: true })
+      .eq("parent_id", userId);
+    parentAthleteCount =
+      athleteCountResult.error === null ? (athleteCountResult.count ?? 0) : 0;
+  }
 
   // FV-464: when subscription enforcement would bounce this user straight
   // back here, the app targets below are a dead loop — send them to the
@@ -363,7 +404,26 @@ export default async function SubscribePage(props: Props) {
                - "ios-iap": an iOS build capable of the native StoreKit
                  purchase surface — render AppleSubscribeSection.
                - null: ordinary web/PWA flow — completely unchanged. */
-          isRestrictedShell(shellCapability) ? (
+          googlePlayUiEnabled ? (
+            <GooglePlaySubscribeSection
+              mode="purchase"
+              trialEligible={trialEligible}
+              minAthleteCount={
+                isAdult
+                  ? 1
+                  : Math.min(5, Math.max(1, parentAthleteCount ?? 1))
+              }
+              showAthletePicker={!isAdult}
+              catalog={GOOGLE_PLAY_CATALOG.map((entry) => ({
+                productId: entry.productId,
+                basePlanId: entry.basePlanId,
+                athleteCapacity: entry.athleteCapacity,
+                interval: entry.interval,
+                trialOfferId: entry.trialOfferId,
+              }))}
+              dashboardHref={dashboardHref}
+            />
+          ) : isRestrictedShell(shellCapability) ? (
             <div
               role="status"
               data-testid="native-shell-subscribe-notice"
@@ -375,7 +435,9 @@ export default async function SubscribePage(props: Props) {
               </p>
             </div>
           ) : shellCapability === "ios-iap" ? (
-            <AppleSubscribeSection />
+            <AppleSubscribeSection
+              hasPriorAppleSubscription={hasPriorAppleSubscription}
+            />
           ) : (
             <>
               {/* Plan selector form — trialEligible controls the trial banner */}
@@ -522,6 +584,14 @@ export default async function SubscribePage(props: Props) {
               Account settings
             </Link>
           ) : null}
+          {/* FV-766: adult-only page (requireSubscriber); same-tab link. */}
+          <Link
+            href="/help"
+            data-testid="subscribe-help-link"
+            className="mb-3 inline-flex items-center justify-center w-full min-h-[44px] rounded-[12px] border border-hairline bg-charcoal px-5 py-4 font-heading text-[14px] font-semibold text-cream/60 no-underline transition-colors duration-fast ease-out hover:text-cream hover:border-cream/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/50 focus-visible:ring-offset-2 focus-visible:ring-offset-onyx active:scale-[0.99]"
+          >
+            Billing help
+          </Link>
           <SignOutButton className="inline-flex items-center justify-center w-full min-h-[44px] rounded-[12px] border border-hairline bg-charcoal px-5 py-4 font-heading text-[14px] font-semibold text-cream/60 transition-colors duration-fast ease-out hover:text-cream hover:border-cream/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/50 focus-visible:ring-offset-2 focus-visible:ring-offset-onyx active:scale-[0.99]" />
         </div>
       </div>

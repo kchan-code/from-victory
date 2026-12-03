@@ -161,6 +161,35 @@ async function runPrune(req: NextRequest) {
     );
   }
 
+  // FV-775 (extends FV-774): retention for expired throttle rows of EVERY
+  // action in auth_rate_limit_events (keyed digests of an email address, an
+  // account id, a request IP, or a username plus IP). Runs independently of any
+  // new request, and like the selection prune above it is alerted on failure
+  // but never blocks (or is blocked by) the rollup-before-prune ordering below.
+  // Counts only in logs.
+  let throttlePruned = 0;
+  try {
+    const { data: throttle, error: throttleError } = await service.rpc(
+      "prune_rate_limit_events",
+    );
+    if (throttleError) {
+      console.error("[cron/prune-activity-events] rate-limit prune failed");
+      alertCronFailure(
+        "[cron/prune-activity-events] rate-limit prune failed",
+        "rate-limit events prune failed",
+        { code: opaqueDbCode(throttleError.code) },
+      );
+    } else {
+      throttlePruned = typeof throttle === "number" ? throttle : 0;
+    }
+  } catch (err) {
+    console.error("[cron/prune-activity-events] rate-limit prune threw");
+    alertCronFailure(
+      "[cron/prune-activity-events] rate-limit prune threw",
+      err instanceof Error ? err.name : "Error",
+    );
+  }
+
   // 3. ROLL UP FIRST (FV-415). Aggregate the still-retained raw window into
   //    activity_rollup at day/week/month grains BEFORE pruning, so the
   //    non-additive distinct-athlete counts are captured while raw exists. The
@@ -212,10 +241,15 @@ async function runPrune(req: NextRequest) {
   const pruned = data?.length ?? 0;
 
   console.info(
-    `[cron/prune-activity-events] done — rolled=${rolledCount} pruned=${pruned} selectionPruned=${selectionPruned}`,
+    `[cron/prune-activity-events] done — rolled=${rolledCount} pruned=${pruned} selectionPruned=${selectionPruned} throttlePruned=${throttlePruned}`,
   );
 
-  return NextResponse.json({ rolled: rolledCount, pruned, selectionPruned });
+  return NextResponse.json({
+    rolled: rolledCount,
+    pruned,
+    selectionPruned,
+    throttlePruned,
+  });
 }
 
 /** Postgres SQLSTATE when it looks like one. Never the message (it can echo a value). */

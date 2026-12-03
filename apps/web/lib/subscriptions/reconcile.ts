@@ -20,6 +20,7 @@ import {
   stripeFieldsFromRow,
 } from "@/lib/stripe/subscription-sync";
 import { reconcileAppleSubscription } from "./apple-lifecycle";
+import { getAllSubscriptionStatuses } from "./apple-server";
 
 type ServiceClient = SupabaseClient<Database>;
 
@@ -46,7 +47,7 @@ export const CLOCK_SKEW_MARGIN_MS = 5_000;
 export const STRIPE_CALL_TIMEOUT_MS = 10_000;
 export const APPLE_CALL_TIMEOUT_MS = 15_000;
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("provider call timed out")), ms);
@@ -65,7 +66,7 @@ export type PassCounts = {
   deferred: number;
 };
 
-const emptyCounts = (): PassCounts => ({
+export const emptyCounts = (): PassCounts => ({
   checked: 0,
   corrected: 0,
   failed: 0,
@@ -395,4 +396,42 @@ export async function reconcileApplePass(
     }
   }
   return counts;
+}
+
+export type AppleProbe = "ok" | "failed" | "none" | "skipped";
+
+/**
+ * Credential probe (FV-798). When the Apple pass selects zero rows the Apple
+ * credentials are never exercised, so a revoked/misconfigured key would go
+ * unnoticed until a real row needs repair. This makes ONE read-only
+ * authenticated call for the newest Production row (any status) and discards
+ * the response. It writes nothing and never calls reconcileAppleSubscription.
+ * Fixed outcome words only: no transaction id, response or error text leaves
+ * this function.
+ */
+export async function probeAppleCredentials(
+  service: ServiceClient,
+  deadlineMs: number,
+): Promise<AppleProbe> {
+  if (Date.now() > deadlineMs) return "skipped";
+  try {
+    const { data: rows, error } = await service
+      .from("apple_subscriptions")
+      .select("original_transaction_id")
+      .eq("environment", "Production")
+      .order("expires_at", { ascending: false })
+      .order("payer_id", { ascending: true })
+      .limit(1);
+    if (error) throw new Error("apple probe row read failed");
+    const data = rows?.[0];
+    if (!data) return "none";
+    await withTimeout(
+      getAllSubscriptionStatuses(data.original_transaction_id, "Production"),
+      APPLE_CALL_TIMEOUT_MS,
+    );
+    return "ok";
+  } catch {
+    console.error("[reconcile-subscriptions] apple probe failed");
+    return "failed";
+  }
 }
