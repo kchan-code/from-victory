@@ -481,6 +481,9 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-subscribe-submit"));
     await waitFor(() => screen.getByTestId("google-state-already_owned_restore"));
+    // FV-809: the button is disabled while the purchase transition is still
+    // pending; a click on a disabled button is dropped, so wait for it.
+    await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Restore purchases"));
     await waitFor(() =>
       expect(screen.getByTestId("google-state-no_purchases_to_restore")).toBeInTheDocument(),
@@ -499,6 +502,9 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-subscribe-submit"));
     await waitFor(() => screen.getByTestId("google-state-already_owned_restore"));
+    // FV-809: the button is disabled while the purchase transition is still
+    // pending; a click on a disabled button is dropped, so wait for it.
+    await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Restore purchases"));
   }
 
@@ -672,12 +678,16 @@ describe("GooglePlaySubscribeSection manage and entitled-elsewhere modes", () =>
 
     Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
     fireEvent.click(screen.getByTestId("google-state-primary"));
+    // FV-809: same race, the restore button is disabled while a transition is pending.
+    await waitFor(() => expect(screen.getByTestId("google-manage-restore")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-manage-restore"));
     await waitFor(() => expect(screen.getByTestId("google-state-offline")).toBeInTheDocument());
     expect(screen.getByText("Connect to the internet to subscribe or restore a purchase.")).toBeInTheDocument();
 
     Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
     fireEvent.click(screen.getByTestId("google-state-primary"));
+    // FV-809: same race, the restore button is disabled while a transition is pending.
+    await waitFor(() => expect(screen.getByTestId("google-manage-restore")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-manage-restore"));
     await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
     expect(screen.getByText("Google Play couldn't complete this. Please try again.")).toBeInTheDocument();
