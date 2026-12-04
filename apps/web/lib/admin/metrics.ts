@@ -198,6 +198,8 @@ export async function getAdminMetrics(
       // FV-749: the pregame selections throttle shares this table but is not
       // auth traffic; keep it out of the auth-abuse panel.
       .neq("action", "pregame_selections")
+      // FV-803: Google Play purchase throttles are not auth traffic either.
+      .not("action", "in", "(google_play_begin,google_play_submit)")
       .gte("created_at", rangeCutoffIso),
     fetchAllRows<ActivityRow>("activity_events", (from, to) =>
       supabase

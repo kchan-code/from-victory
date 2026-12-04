@@ -374,6 +374,24 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     ).toBeInTheDocument();
   });
 
+  it("FV-803: a rate_limited submit (payment already taken) shows the pending state, not the generic error", async () => {
+    submitGooglePurchaseMock.mockResolvedValueOnce({ ok: false, error: "rate_limited" } as any);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() => expect(screen.getByTestId("google-state-pending")).toBeInTheDocument());
+    expect(screen.queryByTestId("google-state-error")).not.toBeInTheDocument();
+  });
+
+  it("FV-803: a rate_limited begin (nothing charged) shows the generic error state", async () => {
+    beginGooglePlayPurchaseMock.mockResolvedValueOnce({ ok: false, error: "rate_limited" } as any);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
+    expect(purchaseMock).not.toHaveBeenCalled();
+  });
+
   it("shows cancelled state", async () => {
     purchaseMock.mockResolvedValueOnce({ status: "cancelled" } as unknown);
     render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);

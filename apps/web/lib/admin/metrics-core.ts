@@ -65,6 +65,14 @@ export type ProfileRow = {
 };
 
 /** Athlete-class roles — everyone who actually trains in the app. */
+// Throttle rows share auth_rate_limit_events but are not auth traffic
+// (FV-749 pregame selections; FV-803 Google Play purchase throttles).
+const NON_AUTH_RATE_LIMIT_ACTIONS: ReadonlySet<string> = new Set([
+  "pregame_selections",
+  "google_play_begin",
+  "google_play_submit",
+]);
+
 const ATHLETE_ROLES: ReadonlySet<ProfileRow["role"]> = new Set(["athlete", "adult_athlete"]);
 
 export type SessionRow = {
@@ -577,7 +585,7 @@ export function shapeAdminMetrics(input: {
   // not auth traffic (metrics.ts also excludes them at the query; belt and braces).
   const authAbuse = labeledCounts(
     input.authEvents
-      .filter((e) => e.action !== "pregame_selections" && inRange(e.created_at))
+      .filter((e) => !NON_AUTH_RATE_LIMIT_ACTIONS.has(e.action) && inRange(e.created_at))
       .map((e) => e.action),
   );
 
