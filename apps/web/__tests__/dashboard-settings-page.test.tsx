@@ -1058,7 +1058,7 @@ describe("/dashboard/settings — Google section with flags off (FV-801)", () =>
     is_test_purchase: false,
   };
 
-  function arrange(rows: Array<Record<string, unknown>>, state: { status: string; provider: string | null }) {
+  function arrange(rows: Array<Record<string, unknown>>, state: Parameters<typeof subscribeEntitlementStateMock.mockResolvedValue>[0]) {
     delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
     delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
     shellCapabilityMock.mockReturnValue("android-play");

@@ -599,12 +599,19 @@ describe("checkGooglePipelineStalls", () => {
     expect(await checkGooglePipelineStalls({ now: () => NOW })).toBe(1);
   });
 
-  it("global flag on: unchanged (no allowlist lookup, no payer scoping)", async () => {
+  it("public on: real rows counted; a NON-allowlisted payer's test row is not (no false stall alert)", async () => {
     flags({ global: "1" });
     subRows = [stalledRow({ is_test_purchase: false }), stalledRow({ payer_id: OTHER })];
+    expect(await checkGooglePipelineStalls({ now: () => NOW })).toBe(1);
+  });
+
+  it("public on + allowlisted payer's test row: still counted; allowlist failure drops test rows only", async () => {
+    flags({ global: "1" });
+    testers.add(PAYER);
+    subRows = [stalledRow({ is_test_purchase: false }), stalledRow(), stalledRow({ payer_id: OTHER })];
     expect(await checkGooglePipelineStalls({ now: () => NOW })).toBe(2);
-    expect(testerQueries()).toEqual([]);
-    expect(subQueries()[0]?.or).toBeUndefined();
+    testerError = true;
+    expect(await checkGooglePipelineStalls({ now: () => NOW })).toBe(1);
   });
 });
 
@@ -663,11 +670,30 @@ describe("reconcileGooglePass", () => {
     expect(processMock).toHaveBeenCalledTimes(1);
   });
 
-  it("global flag on: unchanged (every due row is processed, no allowlist lookup)", async () => {
+  it("public on: real rows reconciled; a NON-allowlisted payer's test row is not selected, not counted missing", async () => {
     flags({ global: "1" });
     subRows = [dueRow({ is_test_purchase: false }), dueRow({ id: "row-2", purchase_token: "tok-2", payer_id: OTHER })];
     const counts = await reconcileGooglePass(service(), deadline(), NOW);
+    expect(counts.checked).toBe(1);
+    expect(counts.missing).toBe(0);
+    expect(processMock.mock.calls[0]?.[0]).toEqual({ kind: "subscription", purchaseToken: "tok-1" });
+  });
+
+  it("public on + allowlisted payer's test row: still reconciled", async () => {
+    flags({ global: "1" });
+    testers.add(PAYER);
+    subRows = [dueRow({ is_test_purchase: false }), dueRow({ id: "row-2", purchase_token: "tok-2" })];
+    const counts = await reconcileGooglePass(service(), deadline(), NOW);
     expect(counts.checked).toBe(2);
-    expect(testerQueries()).toEqual([]);
+  });
+
+  it("public on + allowlist lookup error: failure counted, real rows still processed, test rows dropped", async () => {
+    flags({ global: "1" });
+    testers.add(PAYER);
+    testerError = true;
+    subRows = [dueRow({ is_test_purchase: false }), dueRow({ id: "row-2", purchase_token: "tok-2" })];
+    const counts = await reconcileGooglePass(service(), deadline(), NOW);
+    expect(counts.failed).toBe(1);
+    expect(counts.checked).toBe(1);
   });
 });

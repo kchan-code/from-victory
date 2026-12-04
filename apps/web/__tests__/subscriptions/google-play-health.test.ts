@@ -155,9 +155,9 @@ describe("checkGooglePipelineStalls", () => {
     expect(queries.some((q) => q.or === "is_test_purchase.eq.false")).toBe(true);
   });
 
-  it("public on: no scope filter", async () => {
+  it("public on: scope filter applies (real rows + allowlisted payers' test rows); empty allowlist = real only", async () => {
     await checkGooglePipelineStalls({ now: () => NOW });
-    expect(queries.every((q) => q.or === undefined)).toBe(true);
+    expect(queries.some((q) => q.or === "is_test_purchase.eq.false")).toBe(true);
   });
 
   it("alerts with a COUNT only (no row id, token, payer or product)", async () => {

@@ -1462,13 +1462,27 @@ describe("FV-801: owned rows are processed by row kind, not by flag", () => {
       expect(rowFor(SENTINEL_TOKEN)).toMatchObject({ status: "active", acknowledged: false });
     });
 
-    it("allowlisted: refreshed from Google", async () => {
-      allowlist();
-      seedRow({ status: "active", is_test_purchase: true });
-      googleReturns(SENTINEL_TOKEN, { state: "SUBSCRIPTION_STATE_EXPIRED", expiryTime: PAST, testPurchase: true, acknowledged: true });
-      expect(await push(subNote())).toBe(200);
-      expect(rowFor(SENTINEL_TOKEN)?.status).toBe("expired");
-    });
+    if (mode === "both off") {
+      it("allowlisted payer but both flags off: ignored, no Play call, no write, no acknowledge", async () => {
+        allowlist();
+        seedRow({ status: "active", acknowledged: false, is_test_purchase: true });
+        googleReturns(SENTINEL_TOKEN, { testPurchase: true, acknowledged: false });
+        const writesBefore = events.length;
+        expect(await push(subNote())).toBe(200);
+        expect(fetchCalls).toEqual([]);
+        expect(events.slice(writesBefore)).toEqual([]);
+        expect(events).not.toContain("ack");
+        expect(rowFor(SENTINEL_TOKEN)).toMatchObject({ status: "active", acknowledged: false });
+      });
+    } else {
+      it("allowlisted: refreshed from Google", async () => {
+        allowlist();
+        seedRow({ status: "active", is_test_purchase: true });
+        googleReturns(SENTINEL_TOKEN, { state: "SUBSCRIPTION_STATE_EXPIRED", expiryTime: PAST, testPurchase: true, acknowledged: true });
+        expect(await push(subNote())).toBe(200);
+        expect(rowFor(SENTINEL_TOKEN)?.status).toBe("expired");
+      });
+    }
   });
 
   it("unowned token with a real purchase is still refused by admission when public billing is off", async () => {

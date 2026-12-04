@@ -158,11 +158,15 @@ export async function processGoogleNotification(
 
   if (!row && !newPurchasesPossible) return "ignored";
 
-  // An owned TEST row's payer is known now: refuse before any Google call or
-  // write when that payer is not allowlisted. (A lookup error throws a
-  // GoogleDbError, which the route answers with a retryable 5xx.)
+  // An owned TEST row follows the same rule as `scopeGoogleRows`: both flags
+  // off -> never; otherwise the payer must be allowlisted. Refuse before any
+  // Google call or write. (A lookup error throws a GoogleDbError, which the
+  // route answers with a retryable 5xx.)
   const ownedTest = row !== null && row.is_test_purchase === true;
-  if (row && ownedTest && !(await isPayerAllowlisted(service, row.payer_id))) return "ignored";
+  if (row && ownedTest) {
+    if (!newPurchasesPossible) return "ignored";
+    if (!(await isPayerAllowlisted(service, row.payer_id))) return "ignored";
+  }
 
   // Only a genuinely transient failure (`unavailable`) may be retried. Anything
   // else is permanent for this message, and retrying it would loop forever.

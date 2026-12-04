@@ -207,8 +207,9 @@ export async function getCapacityAppleProductId(
 
 /**
  * The Google product that sets this payer's athlete ceiling, or null when no
- * Google entitlement is currently carrying access. Dormant while
- * GOOGLE_PLAY_CATALOG_ACTIVE is off (google snapshot returns blocked/null).
+ * Google entitlement is currently carrying access. Real rows count in
+ * every flag mode (FV-801); test rows only for approved testers, so the
+ * snapshot is blocked/null when neither applies.
  *
  * Uses the same fail-open direction as the Apple accessor above: read errors
  * or non-entitling rows resolve uncapped (null), never a false cap.

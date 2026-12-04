@@ -21,14 +21,16 @@
  * Status codes (2xx = Pub/Sub is done; non-2xx = Pub/Sub redelivers):
  *   401  missing/invalid credential          403  wrong service account, unverified
  *                                                 email, or auth not configured
- *   200  dormant (flag off), applied, or an irrelevant/unparseable/unknown message
+ *   200  applied, ignored (e.g. a flag-off push for an unowned token), or an irrelevant/unparseable/unknown message
  *   503  the push verifier cannot work (library / signing certs unavailable; alerted),
  *        or Google / the acknowledge was transiently unavailable (retry)
  *   500  database or unexpected failure (retry)
  *
- * DORMANT: unless GOOGLE_PLAY_CATALOG_ACTIVE is exactly "1", the push is still
- * authenticated and answered 2xx, but nothing is read, no Google call and no
- * database call is made.
+ * FLAGS (FV-801): the flags gate NEW purchases only. Every push is
+ * authenticated; the token is then looked up (one database read) so an owned
+ * verified REAL row is processed in every mode. An owned TEST row needs the
+ * public or pilot flag AND an allowlisted payer. With both flags off an
+ * unowned token is answered 2xx with no Google call and no write.
  */
 
 export const runtime = "nodejs";

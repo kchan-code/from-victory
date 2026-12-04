@@ -19,9 +19,6 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { deliverInBackground } from "@/lib/monitoring/deliver";
 import { notifyError } from "@/lib/monitoring/notify";
 import type { GoogleSubscriptionStatus } from "@/lib/subscriptions/google-access-level";
-import {
-  isGooglePlayCatalogActive,
-} from "@/lib/subscriptions/google-product-catalog";
 import { realOrAllowlistedTestFilter } from "@/lib/subscriptions/google-play-pilot";
 
 /** Hours past expiry (with no fresh verification) before a row counts as stalled. */
@@ -75,17 +72,14 @@ export interface StallCheckDeps {
  * without detail).
  */
 export async function checkGooglePipelineStalls(deps: StallCheckDeps = {}): Promise<number | null> {
-  const globalActive = isGooglePlayCatalogActive();
-
   const now = (deps.now ?? (() => new Date()))();
   const hours = deps.thresholdHours ?? GOOGLE_STALL_THRESHOLD_HOURS;
   const cutoffIso = new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString();
 
   const service = createServiceClient();
-  // FV-801: with the public flag off, real rows are still checked; test rows
-  // only for allowlisted payers. An unreadable allowlist drops test rows only.
-  let scopeFilter: string | null = null;
-  if (!globalActive) scopeFilter = (await realOrAllowlistedTestFilter(service)).filter;
+  // FV-801: real rows are always checked; test rows only for allowlisted
+  // payers (public or pilot flag on). An unreadable allowlist drops test rows only.
+  const scopeFilter = (await realOrAllowlistedTestFilter(service)).filter;
 
   let query = service
     .from("google_subscriptions")

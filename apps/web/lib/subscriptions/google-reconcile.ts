@@ -27,9 +27,6 @@ import type { createServiceClient } from "@/lib/supabase/service";
 import { processGoogleNotification } from "@/lib/subscriptions/google-play-rtdn";
 import { realOrAllowlistedTestFilter } from "@/lib/subscriptions/google-play-pilot";
 import {
-  isGooglePlayCatalogActive,
-} from "@/lib/subscriptions/google-product-catalog";
-import {
   emptyCounts,
   rotateWindow,
   withTimeout,
@@ -80,7 +77,7 @@ function dbError(label: string, error: { code?: string }): Error {
 async function listGoogleRows(
   service: ServiceClient,
   now: Date,
-  /** FV-801 non-public mode: PostgREST `or` filter (real rows + allowlisted test rows). */
+  /** FV-801: PostgREST `or` filter (real rows + allowlisted test rows). */
   scopeFilter: string | null = null,
 ): Promise<{ batch: GoogleRowLite[]; deferred: number }> {
   const horizon = new Date(now.getTime() + GOOGLE_LOOKAHEAD_MS).toISOString();
@@ -139,16 +136,13 @@ export async function reconcileGooglePass(
 ): Promise<PassCounts> {
   const counts = emptyCounts();
 
-  // FV-801: with the public flag off, REAL rows are still reconciled (flags
-  // gate new purchases only); test rows only for allowlisted payers. An
-  // unreadable allowlist drops test rows and is counted as a failure when the
-  // pilot is on, but real rows are always processed.
-  let scopeFilter: string | null = null;
-  if (!isGooglePlayCatalogActive()) {
-    const scope = await realOrAllowlistedTestFilter(service);
-    scopeFilter = scope.filter;
-    if (scope.allowlistFailed) counts.failed++;
-  }
+  // FV-801: REAL rows are always reconciled (flags gate new purchases only);
+  // test rows only for allowlisted payers (public or pilot flag on), never with
+  // both flags off. An unreadable allowlist drops test rows and is counted as a
+  // failure, but real rows are always processed.
+  const scope = await realOrAllowlistedTestFilter(service);
+  const scopeFilter = scope.filter;
+  if (scope.allowlistFailed) counts.failed++;
 
   const { batch, deferred } = await listGoogleRows(service, now, scopeFilter);
   counts.deferred = deferred;
