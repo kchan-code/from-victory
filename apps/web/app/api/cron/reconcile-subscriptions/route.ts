@@ -130,23 +130,21 @@ async function handleCronRequest(req: NextRequest) {
   let googleStalled: number | null | undefined;
   // With the public flag off the pass and the stall check cover real rows plus
   // allowlisted payers' test rows inside those modules.
-  {
-    try {
-      const { reconcileGooglePass } = await import("@/lib/subscriptions/google-reconcile");
-      google = await reconcileGooglePass(service, deadlineMs);
-    } catch {
-      console.error("[cron/reconcile-subscriptions] google pass failed");
-      google = FAILED_PASS;
-    }
-    // After the pass, so rows it just re-verified are not reported as stalled.
-    // Alerts for stalls (count only) come from the check itself.
-    try {
-      const { checkGooglePipelineStalls } = await import("@/lib/subscriptions/google-play-health");
-      googleStalled = await checkGooglePipelineStalls();
-    } catch {
-      console.error("[cron/reconcile-subscriptions] google stall check failed");
-      googleStalled = null;
-    }
+  try {
+    const { reconcileGooglePass } = await import("@/lib/subscriptions/google-reconcile");
+    google = await reconcileGooglePass(service, deadlineMs);
+  } catch {
+    console.error("[cron/reconcile-subscriptions] google pass failed");
+    google = FAILED_PASS;
+  }
+  // After the pass, so rows it just re-verified are not reported as stalled.
+  // Alerts for stalls (count only) come from the check itself.
+  try {
+    const { checkGooglePipelineStalls } = await import("@/lib/subscriptions/google-play-health");
+    googleStalled = await checkGooglePipelineStalls();
+  } catch {
+    console.error("[cron/reconcile-subscriptions] google stall check failed");
+    googleStalled = null;
   }
 
   const dirty = (google ? [stripe, apple, google] : [stripe, apple]).some(

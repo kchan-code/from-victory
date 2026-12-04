@@ -141,10 +141,14 @@ export default async function DashboardSettingsPage() {
   // One cheap read, only when billing is not already active for the payer.
   let hasRealGoogleRow = false;
   if (androidShell && !androidPlayPurchaseAllowed) {
-    const { data: ownRows } = await createServiceClient()
+    const { data: ownRows, error: ownRowsError } = await createServiceClient()
       .from("google_subscriptions")
       .select("is_test_purchase")
       .eq("payer_id", userId);
+    // Fail closed (no Google section) but leave a trace; no identifiers.
+    if (ownRowsError) {
+      console.error("[settings] google real-row read failed");
+    }
     hasRealGoogleRow = (ownRows ?? []).some((r) => r.is_test_purchase !== true);
   }
   const androidPlayCatalogEnabled =
