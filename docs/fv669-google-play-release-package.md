@@ -178,7 +178,7 @@ Defects found during the matrix:
 
 | # | Line | State |
 |---|---|---|
-| 1 | Billing code merged and dormant behind the public flag | DONE |
+| 1 | Billing code merged; off for the public behind the public flag (the pilot flag is on, so allowlisted test accounts can make test purchases) | DONE |
 | 2 | Play Console products, base plans and trial offer created | DONE |
 | 3 | Notifications pipeline delivers and is accepted | DONE (2026-11-21) |
 | 4 | Keyless Google token exchange works in production | DONE (2026-11-22) |

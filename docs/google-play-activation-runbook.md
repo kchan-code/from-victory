@@ -111,8 +111,10 @@ Do these in order. Stop at the first one that fails.
 
 ### Why this matters
 
-A purchase that Google marks as a test purchase is written and granted only
-for a payer on `google_license_testers` (decision record 7.4). The table is a
+At purchase time, a purchase that Google marks as a test purchase is
+admitted and written only for a payer on `google_license_testers` (decision
+record 7.4). What a stored test row grants later is a separate question,
+covered below. The table is a
 flat, hand-maintained list with no expiry. It has three columns: `payer_id`,
 `note` (120 characters at most) and `created_at`. A row is removed when the
 account is deleted.
@@ -266,13 +268,13 @@ Victory from a web browser at fromvictoryapp.com." (decision record 6.1).
   nothing and writes nothing.
 - The reconcile run skips the Google pass and the stall check.
 
-**Public flag off and pilot flag still on (today's production state).** The
+**Public flag off and pilot flag still on (the production state on 2026-12-04).** The
 server is not inert.
 
 - Payers who are not on the allowlist get the consumption-only behaviour
   above.
 - Allowlisted payers keep pilot behaviour: the Play actions, the webhook and
-  the reconcile Google pass keep running for them, and only Google test
+  the reconcile Google pass and stall check keep running for them, and only Google test
   purchases count.
 - A real (non-test) Google subscription does not count for anyone in this
   state, allowlisted or not.
