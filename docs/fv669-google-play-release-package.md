@@ -35,7 +35,8 @@ From Victory parent accounts on the server allowlist).
 - The public flag `GOOGLE_PLAY_CATALOG_ACTIVE` was absent from production
   throughout. Testing used the pilot flag `GOOGLE_PLAY_PILOT_ACTIVE`, which
   limits Play billing to allowlisted test parents and to test purchases.
-- On build 14: purchases on tiers 1, 3, 4 and 5 (monthly), a declined card,
+- On build 14: purchases on tiers 1, 3, 4 and 5 (monthly), tier 2 (monthly
+  by in-app upgrade, and yearly), a declined card,
   the 7-day free trial, payment decline through grace to hold, hold recovery,
   early refund with access removed, and a second device.
 - A yearly purchase, a user cancel, expiry and an in-app upgrade ran on build
@@ -132,12 +133,12 @@ and the test trial lasts 3 minutes.
 | 16 | Payment decline, hold, recovery | 14 | 2026-12-03 15:17 to 15:30 | PASS | Tier 3 monthly. Hold reached 15:27:58 (webhook 200), access removed. Payment fixed 15:29:07 (webhook 200 at 15:29:09). App unlocked at 15:30:04. Stored row active, acknowledged, test: reported by Codex. |
 | 17 | Second device, same parent | 14 | 2026-12-03 16:53 to 16:56 | PASS, one observation | Bought on device 1. Device 2 showed "You're subscribed through Google Play" on `/subscribe` and unlocked after a restart. The dashboard already open on device 2 stayed stale until the app was restarted: FV-799, not a launch blocker (KC, 2026-12-03). |
 | 18 | 7-day free trial, tier 1 monthly | 14 | 2026-12-04 03:27:25 | PASS | App showed "7-DAY FREE TRIAL". The Play sheet showed a 3-minute test trial. Webhook 200 at 03:27:28. Trial-to-paid webhook 200 at 03:30:33. Stored row active, acknowledged, test: reported by Codex. |
+| 19 | Downgrade | — | — | NOT RUN | No in-app path. |
+| 20 | Upgrade in trial; out-of-app re-subscribe; account switch; cross-provider; deletion with an active Play subscription; binding isolation | — | — | See FV-668 | NOT VERIFIED HERE |
 | 21 | Upgrade 1 to 2 athletes, in app, monthly | 14 | 2026-12-04 15:44:53 | PASS | Adding a second athlete on a 1-athlete plan showed "Confirm this change" with the new price. The Play sheet showed the approving test card and "You will not be charged". Webhooks 200 at 15:44:55 and 15:44:56. The athlete was added. Settings showed 2 athletes, monthly, $8.00 / month. No missing-class errors in the device log. |
 | 22 | User cancel in Google Play | 14 | 2026-12-04 15:46:14 | PASS | Webhook 200 at 15:46:16. Settings showed "Canceled" and "Access ends". |
 | 23 | Expiry after cancel | 14 | 2026-12-04 15:50:46 | PASS | Webhook 200 at 15:50:46. App back to "Choose a plan" at 15:51. |
-| 24 | Tier 2 yearly purchase | 14 | 2026-12-04 15:52:24 | PASS | Play sheet: $78.00 per 30 minutes, approving test card, "You will not be charged". Webhook 200 at 15:52:27. Dashboard unlocked. Settings showed Active, 2 athletes, yearly, $78.00 / year. Canceled in Play at 15:53:30 so it ends after one test period. |
-| 19 | Downgrade | — | — | NOT RUN | No in-app path. |
-| 20 | Upgrade in trial; out-of-app re-subscribe; account switch; cross-provider; deletion with an active Play subscription; binding isolation | — | — | See FV-668 | NOT VERIFIED HERE |
+| 24 | Tier 2 yearly purchase | 14 | 2026-12-04 15:52:24 | PASS | Play sheet: $78.00 per 30 minutes, approving test card, "You will not be charged". Webhook 200 at 15:52:27. Dashboard unlocked. Settings showed Active, 2 athletes, yearly, $78.00 / year. Canceled in Play at 15:53:30 so it ends after one test period (about 16:22); it is not a test subscription left running. |
 
 Earlier Play-side checks (FV-763, minified build): on test-only build 12,
 2026-11-25, the product query returned all five products with monthly and
