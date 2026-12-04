@@ -132,9 +132,23 @@ export default async function DashboardSettingsPage() {
   const shellCapability = await getRequestShellCapability();
   const nativeShell = shellCapability !== null;
   const iosIap = shellCapability === "ios-iap";
-  const androidPlayCatalogEnabled =
-    shellCapability === "android-play" &&
+  const androidShell = shellCapability === "android-play";
+  const androidPlayPurchaseAllowed =
+    androidShell &&
     (await isGooglePlayActiveForPayer(createServiceClient(), userId));
+  // FV-801: a verified REAL Google row keeps its manage section (info/cancel
+  // only, no purchase UI) even when public billing and the pilot are off.
+  // One cheap read, only when billing is not already active for the payer.
+  let hasRealGoogleRow = false;
+  if (androidShell && !androidPlayPurchaseAllowed) {
+    const { data: ownRows } = await createServiceClient()
+      .from("google_subscriptions")
+      .select("is_test_purchase")
+      .eq("payer_id", userId);
+    hasRealGoogleRow = (ownRows ?? []).some((r) => r.is_test_purchase !== true);
+  }
+  const androidPlayCatalogEnabled =
+    androidPlayPurchaseAllowed || hasRealGoogleRow;
   let googleEntitlementState:
     | Awaited<ReturnType<typeof getSubscribeEntitlementState>>
     | null = null;
@@ -144,7 +158,8 @@ export default async function DashboardSettingsPage() {
   const googlePlayUiEnabled =
     androidPlayCatalogEnabled &&
     googleEntitlementState !== null &&
-    (googleEntitlementState.status === "not_entitled" ||
+    ((androidPlayPurchaseAllowed &&
+      googleEntitlementState.status === "not_entitled") ||
       (googleEntitlementState.status === "entitled" &&
         googleEntitlementState.provider === "google"));
   const legacyNative =

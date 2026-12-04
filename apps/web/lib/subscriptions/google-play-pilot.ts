@@ -91,3 +91,23 @@ export async function listAllowlistedPayerIds(service: ServiceClient): Promise<s
     return null;
   }
 }
+
+/**
+ * FV-801: PostgREST `or` filter for the non-public cron/health passes: every
+ * REAL row, plus TEST rows of allowlisted payers (pilot flag on only). An
+ * unreadable allowlist drops test rows (`allowlistFailed`) but never real rows.
+ * Payer ids are database uuids, so they are safe to inline.
+ */
+export async function realOrAllowlistedTestFilter(
+  service: ServiceClient,
+): Promise<{ filter: string; allowlistFailed: boolean }> {
+  const real = "is_test_purchase.eq.false";
+  if (!isGooglePlayPilotActive()) return { filter: real, allowlistFailed: false };
+  const ids = await listAllowlistedPayerIds(service);
+  if (ids === null) return { filter: real, allowlistFailed: true };
+  if (ids.length === 0) return { filter: real, allowlistFailed: false };
+  return {
+    filter: `${real},and(is_test_purchase.eq.true,payer_id.in.(${ids.join(",")}))`,
+    allowlistFailed: false,
+  };
+}

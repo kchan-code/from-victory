@@ -1032,10 +1032,21 @@ describe("getParentAccessLevel — provider matrix with Google (FV-663)", () => 
     expect(await getParentAccessLevel(PARENT_ID)).toBe("full");
   });
 
-  it("google rows are ignored while GOOGLE_PLAY_CATALOG_ACTIVE is off", async () => {
+  // FV-801 (replaces "google rows are ignored while the flag is off"): flags
+  // gate new purchases only, so a verified REAL row keeps granting with both
+  // flags off; a TEST row does not (no pilot flag / allowlist -> blocked).
+  it("a REAL google row still grants while GOOGLE_PLAY_CATALOG_ACTIVE is off", async () => {
     setSubscriptionNone();
     setAppleProductionRow("revoked");
-    setGoogleRows([g("active")]);
+    setGoogleRows([{ ...g("active"), is_test_purchase: false } as GoogleSubRow]);
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    expect(await getParentAccessLevel(PARENT_ID)).toBe("full");
+  });
+
+  it("a TEST google row does not grant while both Google flags are off", async () => {
+    setSubscriptionNone();
+    setAppleProductionRow("revoked");
+    setGoogleRows([{ ...g("active"), is_test_purchase: true } as GoogleSubRow]);
     delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
     expect(await getParentAccessLevel(PARENT_ID)).toBe("blocked");
   });

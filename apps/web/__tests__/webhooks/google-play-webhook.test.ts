@@ -453,20 +453,22 @@ describe("middleware and unsigned requests (AC6)", () => {
 // AC7: dormant
 // ---------------------------------------------------------------------------
 
-describe("dormant unless GOOGLE_PLAY_CATALOG_ACTIVE is exactly \"1\" (AC7)", () => {
+// FV-801 (replaces "dormant: makes no database call"): flags gate NEW purchases
+// only. With both flags off an UNOWNED token is dropped before any Google call
+// (no write, no acknowledge), while an OWNED real row is still processed.
+describe("both flags off / not exactly \"1\" (AC7, FV-801)", () => {
   for (const value of [undefined, "", "0", "true", "yes", " 1", "1 "]) {
-    it(`authenticates, answers 2xx, makes no Google or database call (flag=${JSON.stringify(value)})`, async () => {
+    it(`authenticates, answers 2xx, unowned token: no Google call, no write, no ack (flag=${JSON.stringify(value)})`, async () => {
       if (value === undefined) delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
       else process.env.GOOGLE_PLAY_CATALOG_ACTIVE = value;
       googleReturns(SENTINEL_TOKEN, { accountId: BINDING_ID });
-      const { req, bodyRead } = makeRequest(`Bearer ${JWT_OK}`, envelope(subNote()));
+      const { req } = makeRequest(`Bearer ${JWT_OK}`, envelope(subNote()));
       const res = await POST(req);
       responseTexts.push(await res.text());
       expect(res.status).toBe(200);
-      expect(bodyRead()).toBe(false);
       expect(fetchCalls).toEqual([]);
-      expect(createServiceCalls).toBe(0);
       expect(subRows()).toEqual([]);
+      expect(events).not.toContain("ack");
     });
   }
 
@@ -1303,7 +1305,6 @@ describe("pilot mode (FV-669): pilot flag on, global flag off", () => {
       expect(await push(subNote())).toBe(200);
     }
     expect(fetchCalls).toEqual([]);
-    expect(createServiceCalls).toBe(0);
     expect(subRows()).toEqual([]);
   });
 
@@ -1351,8 +1352,8 @@ describe("pilot mode (FV-669): pilot flag on, global flag off", () => {
     expect(events).toEqual([]);
   });
 
-  it("a void for an owned row of a NON-allowlisted payer is a no-op too (no Google call, row untouched)", async () => {
-    seedRow({ status: "active" });
+  it("a void for an owned TEST row of a NON-allowlisted payer is a no-op too (no Google call, row untouched)", async () => {
+    seedRow({ status: "active", is_test_purchase: true });
     expect(await push(voidNote())).toBe(200);
     expect(fetchCalls).toEqual([]);
     expect(rowFor(SENTINEL_TOKEN)?.status).toBe("active");
@@ -1368,7 +1369,7 @@ describe("pilot mode (FV-669): pilot flag on, global flag off", () => {
 
   it("owned row of an allowlisted payer but Google now says REAL: not refreshed, not acknowledged", async () => {
     allowlist();
-    seedRow({ status: "active", acknowledged: false });
+    seedRow({ status: "active", acknowledged: false, is_test_purchase: true });
     googleReturns(SENTINEL_TOKEN, { state: "SUBSCRIPTION_STATE_EXPIRED", expiryTime: PAST });
     expect(await push(subNote())).toBe(200);
     expect(rowFor(SENTINEL_TOKEN)).toMatchObject({ status: "active", acknowledged: false });
@@ -1397,5 +1398,94 @@ describe("pilot mode (FV-669): pilot flag on, global flag off", () => {
     googleReturns(SENTINEL_TOKEN, { accountId: BINDING_ID });
     expect(await push(subNote())).toBe(200);
     expect(rowFor(SENTINEL_TOKEN)).toMatchObject({ payer_id: PAYER, is_test_purchase: false });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FV-801: flags gate NEW purchases only. Matrix: flags x owned row kind.
+// ---------------------------------------------------------------------------
+
+describe("FV-801: owned rows are processed by row kind, not by flag", () => {
+  type Mode = "both off" | "pilot only" | "public on";
+  const MODES: Mode[] = ["both off", "pilot only", "public on"];
+  const setMode = (m: Mode) => {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+    if (m === "pilot only") process.env.GOOGLE_PLAY_PILOT_ACTIVE = "1";
+    if (m === "public on") process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+  };
+  afterEach(() => {
+    delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+  });
+  const allowlist = () => tables.google_license_testers!.push({ payer_id: PAYER });
+
+  describe.each(MODES)("%s, owned REAL row", (mode) => {
+    beforeEach(() => setMode(mode));
+
+    it("renewal: expiry moves forward, no allowlist read needed", async () => {
+      seedRow({ status: "active", expires_at: "2090-01-01T00:00:00.000Z", is_test_purchase: false });
+      googleReturns(SENTINEL_TOKEN, { expiryTime: "2099-06-01T00:00:00.000Z", acknowledged: true });
+      expect(await push(subNote(SENTINEL_TOKEN, 2))).toBe(200);
+      expect(rowFor(SENTINEL_TOKEN)).toMatchObject({ status: "active", expires_at: "2099-06-01T00:00:00.000Z" });
+    });
+
+    it("cancel: row becomes canceled (still paid through)", async () => {
+      seedRow({ status: "active", is_test_purchase: false });
+      googleReturns(SENTINEL_TOKEN, { state: "SUBSCRIPTION_STATE_CANCELED", autoRenew: false, acknowledged: true });
+      expect(await push(subNote(SENTINEL_TOKEN, 3))).toBe(200);
+      expect(rowFor(SENTINEL_TOKEN)?.status).toBe("canceled");
+    });
+
+    it("refund / revoke: forced to expired", async () => {
+      seedRow({ status: "active", is_test_purchase: false });
+      googleReturns(SENTINEL_TOKEN, { acknowledged: true });
+      expect(await push(voidNote(SENTINEL_TOKEN, 1))).toBe(200);
+      expect(rowFor(SENTINEL_TOKEN)?.status).toBe("expired");
+    });
+
+    it("a transient Google failure still returns the retryable status (never ACKed away)", async () => {
+      seedRow({ status: "active", is_test_purchase: false });
+      googleByToken.set(SENTINEL_TOKEN, { status: 503 });
+      expect(await push(subNote())).toBe(503);
+      expect(rowFor(SENTINEL_TOKEN)?.status).toBe("active");
+    });
+  });
+
+  describe.each(MODES)("%s, owned TEST row", (mode) => {
+    beforeEach(() => setMode(mode));
+
+    it("NOT allowlisted: ignored (2xx), no Google call, row untouched", async () => {
+      seedRow({ status: "active", acknowledged: false, is_test_purchase: true });
+      googleReturns(SENTINEL_TOKEN, { state: "SUBSCRIPTION_STATE_EXPIRED", expiryTime: PAST, testPurchase: true });
+      expect(await push(subNote())).toBe(200);
+      expect(fetchCalls).toEqual([]);
+      expect(rowFor(SENTINEL_TOKEN)).toMatchObject({ status: "active", acknowledged: false });
+    });
+
+    it("allowlisted: refreshed from Google", async () => {
+      allowlist();
+      seedRow({ status: "active", is_test_purchase: true });
+      googleReturns(SENTINEL_TOKEN, { state: "SUBSCRIPTION_STATE_EXPIRED", expiryTime: PAST, testPurchase: true, acknowledged: true });
+      expect(await push(subNote())).toBe(200);
+      expect(rowFor(SENTINEL_TOKEN)?.status).toBe("expired");
+    });
+  });
+
+  it("unowned token with a real purchase is still refused by admission when public billing is off", async () => {
+    setMode("pilot only");
+    allowlist();
+    googleReturns(SENTINEL_TOKEN, { accountId: BINDING_ID });
+    expect(await push(subNote())).toBe(200);
+    expect(subRows()).toEqual([]);
+    expect(events).not.toContain("ack");
+  });
+
+  it("unowned token, both flags off, even a TEST purchase for an allowlisted payer: dropped, admission is not widened", async () => {
+    setMode("both off");
+    allowlist();
+    googleReturns(SENTINEL_TOKEN, { accountId: BINDING_ID, testPurchase: true });
+    expect(await push(subNote())).toBe(200);
+    expect(fetchCalls).toEqual([]);
+    expect(subRows()).toEqual([]);
   });
 });

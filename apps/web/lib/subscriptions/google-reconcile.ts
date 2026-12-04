@@ -1,6 +1,7 @@
 /**
  * Google Play reconcile pass (FV-662/663), called by the daily
- * /api/cron/reconcile-subscriptions route ONLY when `isGooglePlayCatalogActive()`.
+ * /api/cron/reconcile-subscriptions route in every mode (FV-801: real rows
+ * are reconciled even with the flags off).
  *
  * The Pub/Sub webhook is the primary path; this is the backstop for a missed
  * notification. It adds no mapping logic: each row is re-read from Google by
@@ -24,10 +25,9 @@ import "server-only";
 
 import type { createServiceClient } from "@/lib/supabase/service";
 import { processGoogleNotification } from "@/lib/subscriptions/google-play-rtdn";
-import { listAllowlistedPayerIds } from "@/lib/subscriptions/google-play-pilot";
+import { realOrAllowlistedTestFilter } from "@/lib/subscriptions/google-play-pilot";
 import {
   isGooglePlayCatalogActive,
-  isGooglePlayPilotActive,
 } from "@/lib/subscriptions/google-product-catalog";
 import {
   emptyCounts,
@@ -80,8 +80,8 @@ function dbError(label: string, error: { code?: string }): Error {
 async function listGoogleRows(
   service: ServiceClient,
   now: Date,
-  /** Pilot mode only (FV-669): restrict to these payers' TEST rows. */
-  pilotPayerIds: string[] | null = null,
+  /** FV-801 non-public mode: PostgREST `or` filter (real rows + allowlisted test rows). */
+  scopeFilter: string | null = null,
 ): Promise<{ batch: GoogleRowLite[]; deferred: number }> {
   const horizon = new Date(now.getTime() + GOOGLE_LOOKAHEAD_MS).toISOString();
   const floor = new Date(now.getTime() - GOOGLE_LOOKBACK_MS).toISOString();
@@ -93,9 +93,7 @@ async function listGoogleRows(
       .in("status", [...GOOGLE_RECONCILE_STATUSES])
       .lte("expires_at", horizon)
       .gt("expires_at", floor);
-    if (pilotPayerIds) {
-      query = query.in("payer_id", pilotPayerIds).eq("is_test_purchase", true);
-    }
+    if (scopeFilter) query = query.or(scopeFilter);
     const { data, error } = await query
       .order("id", { ascending: true })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
@@ -141,20 +139,18 @@ export async function reconcileGooglePass(
 ): Promise<PassCounts> {
   const counts = emptyCounts();
 
-  // FV-669 pilot mode (global flag off): reconcile ONLY allowlisted payers'
-  // test rows. An unreadable allowlist, or an empty one, processes nothing.
-  let pilotPayerIds: string[] | null = null;
+  // FV-801: with the public flag off, REAL rows are still reconciled (flags
+  // gate new purchases only); test rows only for allowlisted payers. An
+  // unreadable allowlist drops test rows and is counted as a failure when the
+  // pilot is on, but real rows are always processed.
+  let scopeFilter: string | null = null;
   if (!isGooglePlayCatalogActive()) {
-    if (!isGooglePlayPilotActive()) return counts;
-    pilotPayerIds = await listAllowlistedPayerIds(service);
-    if (pilotPayerIds === null) {
-      counts.failed++;
-      return counts;
-    }
-    if (pilotPayerIds.length === 0) return counts;
+    const scope = await realOrAllowlistedTestFilter(service);
+    scopeFilter = scope.filter;
+    if (scope.allowlistFailed) counts.failed++;
   }
 
-  const { batch, deferred } = await listGoogleRows(service, now, pilotPayerIds);
+  const { batch, deferred } = await listGoogleRows(service, now, scopeFilter);
   counts.deferred = deferred;
 
   for (const [i, row] of batch.entries()) {

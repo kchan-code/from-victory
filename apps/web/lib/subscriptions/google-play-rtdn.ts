@@ -127,6 +127,7 @@ interface OwnedRow {
   readonly id: string;
   readonly payer_id: string;
   readonly status: string;
+  readonly is_test_purchase?: boolean;
 }
 
 export async function processGoogleNotification(
@@ -138,23 +139,30 @@ export async function processGoogleNotification(
   const voided = notification.kind === "voided";
   const service = createServiceClient();
 
-  // FV-669 pilot mode: the global flag is off and only the pilot flag lets
-  // this run. Then ONLY an allowlisted payer's purchases are processed, and
-  // only Google-marked TEST purchases (checked below / in admission).
-  const pilotOnly = !isGooglePlayCatalogActive();
-  if (pilotOnly && !isGooglePlayPilotActive()) return "ignored";
+  // FV-801: flags gate NEW purchases only. An OWNED verified real row is
+  // processed in every mode; an owned TEST row needs an allowlisted payer in
+  // every mode; an unowned token goes through the unchanged
+  // `checkPurchaseAdmission` (FV-669: pilot admits only allowlisted payers'
+  // Google-marked test purchases). With both flags off an unowned token is
+  // dropped before any Google call, so admission never widens.
+  const publicActive = isGooglePlayCatalogActive();
+  const pilotOnly = !publicActive;
+  const newPurchasesPossible = publicActive || isGooglePlayPilotActive();
 
   const { data: row, error: rowError } = await service
     .from("google_subscriptions")
-    .select("id, payer_id, status")
+    .select("id, payer_id, status, is_test_purchase")
     .eq("purchase_token", token)
     .maybeSingle();
   if (rowError) dbFail("row_read", rowError);
 
-  // An owned row's payer is known now: refuse before any Google call or write
-  // when that payer is not allowlisted. (A lookup error throws a GoogleDbError,
-  // which the route answers with a retryable 5xx; nothing is processed.)
-  if (row && pilotOnly && !(await isPayerAllowlisted(service, row.payer_id))) return "ignored";
+  if (!row && !newPurchasesPossible) return "ignored";
+
+  // An owned TEST row's payer is known now: refuse before any Google call or
+  // write when that payer is not allowlisted. (A lookup error throws a
+  // GoogleDbError, which the route answers with a retryable 5xx.)
+  const ownedTest = row !== null && row.is_test_purchase === true;
+  if (row && ownedTest && !(await isPayerAllowlisted(service, row.payer_id))) return "ignored";
 
   // Only a genuinely transient failure (`unavailable`) may be retried. Anything
   // else is permanent for this message, and retrying it would loop forever.
@@ -214,8 +222,8 @@ export async function processGoogleNotification(
   }
 
   const purchase = got.purchase;
-  if (row && pilotOnly && purchase.isTestPurchase !== true) {
-    // Pilot: a non-test purchase is never refreshed, written or acknowledged.
+  if (row && ownedTest && pilotOnly && purchase.isTestPurchase !== true) {
+    // Pilot: a test row is never refreshed into a non-test purchase.
     console.warn(`${P} rejected: real purchase while only the pilot is active.`);
     return "ignored";
   }

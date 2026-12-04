@@ -610,16 +610,27 @@ describe("SubscribePage — 7-day trial banner gate (FV-574)", () => {
     expect(await renderedText()).toContain("trialEligible:false");
   });
 
-  it("flag off -> trial banner is unchanged and does not read Apple/Google history", async () => {
+  // FV-801 (replaces "flag off -> does not read Apple/Google history"): Google
+  // history is read in every mode so the banner agrees with the checkout action.
+  it("flag off -> Apple history is not read; Google history IS read (a REAL Play subscriber is not promised a trial)", async () => {
     asParent();
     noExistingSub();
     athleteCountMock.mockResolvedValue({ count: 1, error: null });
     hasEverHeldAppleEntitlementMock.mockResolvedValue(true);
     hasEverHeldGoogleEntitlementMock.mockResolvedValue(true);
 
-    expect(await renderedText()).toContain("trialEligible:true");
+    expect(await renderedText()).toContain("trialEligible:false");
     expect(hasEverHeldAppleEntitlementMock).not.toHaveBeenCalled();
-    expect(hasEverHeldGoogleEntitlementMock).not.toHaveBeenCalled();
+    expect(hasEverHeldGoogleEntitlementMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("flag off + no Google history -> trial banner unchanged", async () => {
+    asParent();
+    noExistingSub();
+    athleteCountMock.mockResolvedValue({ count: 1, error: null });
+    hasEverHeldGoogleEntitlementMock.mockResolvedValue(false);
+
+    expect(await renderedText()).toContain("trialEligible:true");
   });
 });
 

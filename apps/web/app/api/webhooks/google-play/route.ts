@@ -40,10 +40,6 @@ import { z } from "zod";
 
 import { deliverInBackground } from "@/lib/monitoring/deliver";
 import { notifyError } from "@/lib/monitoring/notify";
-import {
-  isGooglePlayCatalogActive,
-  isGooglePlayPilotActive,
-} from "@/lib/subscriptions/google-product-catalog";
 import { verifyPubSubPush } from "@/lib/subscriptions/google-play-auth";
 import { parseDeveloperNotification, processGoogleNotification } from "@/lib/subscriptions/google-play-rtdn";
 import { GoogleDbError } from "@/lib/subscriptions/google-play-sync";
@@ -77,11 +73,10 @@ export async function POST(req: NextRequest) {
     return fail(auth.status);
   }
 
-  // 2. Dormant lock: authenticated, answered, otherwise inert.
-  //    FV-669: with only the pilot flag on, the push proceeds, but
-  //    processGoogleNotification handles ONLY allowlisted payers' test
-  //    purchases; everything else is the same 2xx no-op.
-  if (!isGooglePlayCatalogActive() && !isGooglePlayPilotActive()) return ok();
+  // 2. FV-801: no flag early-return. Flags gate NEW purchases only, so an
+  //    owned verified real row must still be processed with both flags off;
+  //    processGoogleNotification decides (and drops unowned tokens before any
+  //    Google call when no new purchase is possible).
 
   try {
     // 3. Parse. Anything unreadable from an authenticated push is permanent:
