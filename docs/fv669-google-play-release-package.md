@@ -50,8 +50,12 @@ From Victory parent accounts on the server allowlist).
 - Server recording: for four runs (the first pilot purchase, the refund run,
   the hold recovery run and the trial run) the stored row, including the
   acknowledged flag, was reported by Codex from a read-only production check.
-  The other PASS rows rest on the webhook status and what the app showed; no
-  stored row was read for them.
+  On 2026-12-04 Codex also reported, from a read-only production check with
+  no tokens or payer ids read, that all 16 stored Google subscription rows
+  are test purchases and acknowledged, with no unacknowledged row and no real
+  row; this covers rows 21 to 24, including the upgrade row, which carries a
+  linked earlier token. The other PASS rows rest on the webhook status and
+  what the app showed.
 - Native code is recorded as unchanged between build 11 and build 13. Build
   14 was built from a later commit that adds the declined-payment message
   (FV-793).
@@ -71,8 +75,10 @@ From Victory parent accounts on the server allowlist).
   reached. Row 9 (build 13) is the only device evidence.
 - A yearly purchase on tiers 3, 4 and 5. Yearly ran on tier 1 (build 13) and
   tier 2 (build 14).
-- A stored-row read for rows 21 to 24. They rest on webhook status and what
-  the app showed.
+- When each purchase was acknowledged. The stored-row check is a snapshot
+  of the acknowledged flag, not a record of acknowledgment times, and it
+  says nothing about future purchases. Acknowledgment within Google's
+  3-day limit stays a launch gate (checklist line 30).
 - Downgrade. There is no in-app Google downgrade path. Not run.
 - Whether a charge-back removes access early. The one run was inconclusive.
 - Upgrade during a trial, re-subscribing from outside the app, switching
@@ -139,10 +145,10 @@ and the test trial lasts 3 minutes.
 | 18 | 7-day free trial, tier 1 monthly | 14 | 2026-12-04 03:27:25 | PASS | App showed "7-DAY FREE TRIAL". The Play sheet showed a 3-minute test trial. Webhook 200 at 03:27:28. Trial-to-paid webhook 200 at 03:30:33. Stored row active, acknowledged, test: reported by Codex. |
 | 19 | Downgrade | — | — | NOT RUN | No in-app path. |
 | 20 | Upgrade in trial; out-of-app re-subscribe; account switch; cross-provider; deletion with an active Play subscription; binding isolation | — | — | See FV-668 | NOT VERIFIED HERE |
-| 21 | Upgrade 1 to 2 athletes, in app, monthly | 14 | 2026-12-04 15:44:53 | PASS | Adding a second athlete on a 1-athlete plan showed "Confirm this change" with the new price. The Play sheet showed the approving test card and "You will not be charged". Webhooks 200 at 15:44:55 and 15:44:56. The athlete was added. Settings showed 2 athletes, monthly, $8.00 / month. No missing-class errors in the device log. |
+| 21 | Upgrade 1 to 2 athletes, in app, monthly | 14 | 2026-12-04 15:44:53 | PASS | Adding a second athlete on a 1-athlete plan showed "Confirm this change" with the new price. The Play sheet showed the approving test card and "You will not be charged". Webhooks 200 at 15:44:55 and 15:44:56. The athlete was added. Settings showed 2 athletes, monthly, $8.00 / month. No missing-class errors in the device log. Stored row (Codex, 2026-12-04): tier 2 monthly, created 15:44:55, linked to the earlier token, acknowledged, test. |
 | 22 | User cancel in Google Play | 14 | 2026-12-04 15:46:14 | PASS | Webhook 200 at 15:46:16. Settings showed "Canceled" and "Access ends". |
-| 23 | Expiry after cancel | 14 | 2026-12-04 15:50:46 | PASS | Webhook 200 at 15:50:46. App back to "Choose a plan" at 15:51. |
-| 24 | Tier 2 yearly purchase | 14 | 2026-12-04 15:52:24 | PASS | Play sheet: $78.00 per 30 minutes, approving test card, "You will not be charged". Webhook 200 at 15:52:27. Dashboard unlocked. Settings showed Active, 2 athletes, yearly, $78.00 / year. Canceled in Play at 15:53:30 so it ends after one test period (about 16:22); it is not a test subscription left running. |
+| 23 | Expiry after cancel | 14 | 2026-12-04 15:50:46 | PASS | Webhook 200 at 15:50:46. App back to "Choose a plan" at 15:51. Stored row (Codex, 2026-12-04): expired 15:50:43, last verified 15:50:46. |
+| 24 | Tier 2 yearly purchase | 14 | 2026-12-04 15:52:24 | PASS | Play sheet: $78.00 per 30 minutes, approving test card, "You will not be charged". Webhook 200 at 15:52:27. Dashboard unlocked. Settings showed Active, 2 athletes, yearly, $78.00 / year. Canceled in Play at 15:53:30 so it ends after one test period (about 16:22); it is not a test subscription left running. Stored row (Codex, 2026-12-04): tier 2 yearly, created 15:52:28, acknowledged, test, canceled, ending 16:22:25. |
 
 Earlier Play-side checks (FV-763, minified build): on test-only build 12,
 2026-11-25, the product query returned all five products with monthly and
@@ -157,6 +163,8 @@ recorded on FV-763.
 
 Limits of the stored-row evidence: each Codex report is a snapshot of current
 state, not a log of transitions, and rows were matched to test runs by time.
+The 2026-12-04 report shows the acknowledged flag as it stood then; it does
+not show when each acknowledgment happened.
 
 Defects found during the matrix:
 
@@ -176,12 +184,14 @@ Defects found during the matrix:
 | Merchant account | Enrollment and the 15% fee program recorded complete 2026-11-19. | NOT VERIFIED by this session |
 | Bank verification | KC reported it verified 2026-11-20. A Console read relayed on 2026-12-02 showed the payout account as primary with no pending warning. Console read 2026-12-04 (this session, read-only): the Payments profile page shows a checking account under "How you get paid"; no warning was visible on the part of the page that was read. No payout has been tested. | SEEN in Console 2026-12-04. Payout untested. |
 | Trader status | Account-level declaration saved (relayed 2026-12-02). App-level declaration published 2026-12-03 about 02:58. An account-level notice with a 2027-02-01 deadline was still showing on 2026-12-02. Console read 2026-12-04 (this session, read-only): the Developer account page shows Trader status "Trader", with the website, contact email and phone, and developer email and phone marked verified; the Console home page shows 0 policy tasks. The notification center was not opened, so whether the 2027-02-01 notice still shows is NOT CHECKED. | SEEN in Console 2026-12-04. |
-| Products | `family.1` to `family.5`, each `monthly` and `yearly`, active, United States only. Prices $5.00 / $49.00, $8.00 / $78.00, $11.00 / $106.99, $14.00 / $135.99, $17.00 / $164.99. KC confirmed the yearly prices 2026-12-02. | As recorded 2026-11-23 |
+| Products | `family.1` to `family.5`, each `monthly` and `yearly`, active, United States only. Prices $5.00 / $49.00, $8.00 / $78.00, $11.00 / $106.99, $14.00 / $135.99, $17.00 / $164.99. KC confirmed the yearly prices 2026-12-02. | Yearly prices for `family.3`, `family.4` and `family.5` SEEN in Console 2026-12-04 (read-only): $106.99, $135.99, $164.99. The other prices are as recorded 2026-11-23 and as shown on the Play sheets in section 2. |
 | Trial offer | `trial-7d` on both `family.1` base plans only. | As recorded 2026-11-23 |
-| Grace period | Entered as 16 days on all ten base plans at creation (2026-11-23). KC decided 2026-12-02 that Google stays at 14 days, with no Console change. These two records disagree. | NOT VERIFIED. KC decision: 16 or 14. |
-| Pause and resubscribe | Decided off. On 2026-12-02 Play offered "Pause your subscription" and "Resubscribe" on a test subscription. | NOT VERIFIED. Check the base-plan settings. |
+| Grace period | Entered as 16 days on all ten base plans at creation (2026-11-23). KC decided 2026-12-02 that Google stays at 14 days, with no Console change. These two records disagree. | SEEN in Console 2026-12-04 (read-only, nothing changed): the base plans that were opened (`family.1` monthly; `family.3`, `family.4`, `family.5` yearly) show a 16-day grace period and a 44-day account hold. The Console does not match the 14-day decision. KC decision: keep 16 or change to 14. |
+| Pause and resubscribe | Decided off. On 2026-12-02 Play offered "Pause your subscription" and "Resubscribe" on a test subscription. | PARTLY SEEN in Console 2026-12-04 (read-only): resubscribe is "Don't allow" on the one base plan opened (`family.3` yearly). The pause setting and the other base plans were not read. |
 | License testers | Two Google accounts. Internal testing list has three. | Reported 2026-12-03, not re-checked |
 | Server allowlist | Two synthetic test parents. | Verified 2026-12-04 |
+| Server flags | Public billing off, pilot on. | 2026-12-04: the public variable is not set in production and the pilot variable is set (names only; values were not printed). The code treats only the exact value `1` as on. An allowlisted parent bought test subscriptions that day (rows 21 to 24), so the pilot is on in effect. |
+| Service account access in Play Console | The runbook says not to grant "View financial data". | SEEN in Console 2026-12-04 (read-only): the app-level grant is View app information, View app quality information, View financial data, and Manage orders and subscriptions. The runbook text is out of date: FV-804. No access was changed. |
 | Data safety form for a billing build | Answers were decided 2026-11-19. | Console state NOT VERIFIED |
 | Content rating answer for digital purchases | — | NOT VERIFIED |
 | Target audience and Families declaration | — | NOT VERIFIED |
@@ -211,17 +221,23 @@ Defects found during the matrix:
 | 15 | Legal text PR #684 published with its effective date | NOT DONE. KC DECISION, in the activation step. |
 | 16 | Data safety, content rating and audience declarations describe Google Play purchases | NOT VERIFIED. KC-only. |
 | 17 | Trader status and bank verification | SEEN in Play Console 2026-12-04: Trader status "Trader"; a checking account is the payout method. KC verified both earlier. No payout tested. |
-| 18 | Grace period, 16 or 14 days | KC DECISION |
-| 19 | Pause and resubscribe settings match the decision | NOT DONE |
+| 18 | Grace period, 16 or 14 days | KC DECISION. The Console shows 16 days on the base plans read 2026-12-04 (section 3). |
+| 19 | Pause and resubscribe settings match the decision | PARTLY DONE. Resubscribe is off on the one base plan read. Pause not read. |
 | 20 | Hold screen shows only "Choose a plan" | KC DECISION: accept or change before launch |
-| 21 | Allowlist review and test-row cleanup | NOT DONE. KC DECISION. |
+| 21 | Allowlist review and test-row cleanup | NOT DONE. KC DECISION. FV-800 (held draft PR #720) makes test subscriptions count only for allowlisted parents in every mode, so no cleanup is needed to enforce that rule. |
 | 22 | The two Google test subscriptions still running | KC DECISION |
 | 23 | Pilot flag: keep or remove at activation | KC DECISION |
 | 24 | Reviewer access to the purchase flow | KC DECISION |
-| 25 | Plan for paying Google families if the flag is rolled back after launch | NOT DONE. KC DECISION. |
+| 25 | Plan for paying Google families if the flag is rolled back after launch | NOT DONE. FV-801 (approved, in progress, held draft) keeps real subscriptions working with the public flag off: access, cancel on account deletion, notifications and the daily check. |
 | 26 | Promote a billing build beyond internal testing | KC DECISION |
 | 27 | Set `GOOGLE_PLAY_CATALOG_ACTIVE` | KC DECISION |
 | 28 | June billing-library issue | NOT DONE by design. Created at activation. |
 | 29 | Product truths entry for public availability | NOT DONE by design. Written when it becomes true. |
+| 30 | Every purchase is acknowledged within Google's 3-day limit | OPEN. All 16 stored test rows were acknowledged as of 2026-12-04 (Codex snapshot), including an upgrade. Re-check on the first real purchases. |
+| 31 | A parent who already pays through Stripe or Apple cannot start a Google purchase (FV-802) | NOT DONE. The server does not check this when a Google purchase starts. Depends on FV-801. |
+| 32 | Rate limit on starting and submitting a Google purchase (FV-803) | NOT DONE. KC DECISION: the proposed limit needs a database change. |
+| 33 | A check that the server can read a purchase from Google Play, separate from the sign-in check; runbook access text corrected (FV-804) | NOT DONE. Real purchases in section 2 already show the read works in production. |
+| 34 | Notification retry and dead-letter settings recorded (FV-805) | NOT DONE. Needs KC to sign in to Google Cloud. |
+| 35 | Cancel and decline messages do not say "you weren't charged" (FV-807) | NOT DONE. KC picks the wording. Web-only change. |
 
 FV-788 is open and is not on this list. It concerns Apple only.

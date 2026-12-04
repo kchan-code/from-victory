@@ -3,7 +3,7 @@
 **Owner:** Kinny (KC) · **Status:** Internal/Closed testing (v7); production not started · **Store presence:** not public
 
 > **Update 2026-11-19 (supersedes the lines below where they disagree).**
-> - Build 10 (1.0.1) was published to Play production on 2026-11-11. `versionCode` in `apps/native/android/app/build.gradle` is now `14`; **the next upload needs `versionCode` 14 or higher.** Builds 11, 12 and 13 were uploaded to the internal testing track only (2026-11-23, 2026-11-25 and 2026-12-01); 12 was a test-only build with WebView debugging on and must never be promoted. `versionName` is still `1.0.1`; change it only if the owner wants a new public version number.
+> - Build 10 (1.0.1) was published to Play production on 2026-11-11. `versionCode` in `apps/native/android/app/build.gradle` is now `14`; **build 14 has been uploaded to internal testing (2026-12-02), so the next new upload needs `versionCode` 15 or higher** (bump `build.gradle` in the same change as that upload, not before). Builds 11, 12 and 13 were uploaded to the internal testing track only (2026-11-23, 2026-11-25 and 2026-12-01); 12 was a test-only build with WebView debugging on and must never be promoted. `versionName` is still `1.0.1`; change it only if the owner wants a new public version number.
 > - R8 is **enabled** for release builds (`minifyEnabled true`, FV-740, PR #669) with keep rules in `apps/native/android/app/proguard-rules.pro`. Statements below that say `minifyEnabled false` are historical.
 > - A build with Play Billing switched on (`FV_PLAY_BILLING=1`) has two separate gates:
 >   - **Internal testing track only, for testing:** allowed with the owner's explicit go-ahead for that upload. The full FV-763 check needs exactly this (a signed internal-track billing build with a license tester; see `docs/fv763-minified-billing-check.md`), so FV-763 cannot be a precondition for it. Do the static and local parts of FV-763 first. A test-only build that carries debug settings is never promoted to another track. The "Locked facts" row and section 4 below say the same.
@@ -587,7 +587,7 @@ Web deploys do **not** need a new AAB. Ship a new bundle when you change:
 - Signing config
 - R8 / packaging options
 
-- [ ] You know the next upload is `versionCode 14` or higher (Play production has 10, internal testing has used 11, 12 and 13; see the 2026-11-19 update at the top)
+- [ ] You know the next new upload is `versionCode 15` or higher (Play production has 10, internal testing has used 11, 12, 13 and 14; see the 2026-11-19 update at the top)
 
 ---
 
