@@ -159,10 +159,20 @@ describe("payerCapacityCeiling", () => {
 // assertAthleteCapacity — inert with the current empty map
 // ---------------------------------------------------------------------------
 
+// FV-801: the Google snapshot now always reads the payer's rows (real rows count
+// in every mode), so a non-Apple payer's service double must answer that read.
+const noGoogleRowsService = (extra: Record<string, unknown> = {}) =>
+  ({
+    ...extra,
+    from: () => ({
+      select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
+    }),
+  }) as never;
+
 describe("assertAthleteCapacity", () => {
   it("allows the add when the payer has no active Apple subscription (non-Apple payer)", async () => {
     getActiveAppleProductIdMock.mockResolvedValue(null);
-    const result = await assertAthleteCapacity({} as never, PAYER_ID, 10);
+    const result = await assertAthleteCapacity(noGoogleRowsService(), PAYER_ID, 10);
     expect(result).toEqual({ allowed: true });
   });
 
@@ -180,8 +190,8 @@ describe("assertAthleteCapacity", () => {
 
   it("passes the service client and payerId through to getActiveAppleProductId", async () => {
     getActiveAppleProductIdMock.mockResolvedValue(null);
-    const service = { marker: "service" };
-    await assertAthleteCapacity(service as never, PAYER_ID, 0);
+    const service = noGoogleRowsService({ marker: "service" });
+    await assertAthleteCapacity(service, PAYER_ID, 0);
     expect(getActiveAppleProductIdMock).toHaveBeenCalledWith(service, PAYER_ID);
   });
 

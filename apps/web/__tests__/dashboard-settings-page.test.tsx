@@ -1043,3 +1043,60 @@ describe("/dashboard/settings — Google row scope (FV-800)", () => {
     expect(screen.getByTestId("subscription-status-unavailable")).toBeInTheDocument();
   });
 });
+
+// FV-801: the Google section follows a verified REAL row, not the billing flags.
+describe("/dashboard/settings — Google section with flags off (FV-801)", () => {
+  const realRow = {
+    product_id: "family.1",
+    base_plan_id: "yearly",
+    offer_id: null,
+    status: "active",
+    expires_at: "2099-01-01T00:00:00.000Z",
+    acknowledged: true,
+    auto_renewing: true,
+    created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    is_test_purchase: false,
+  };
+
+  function arrange(rows: Array<Record<string, unknown>>, state: Parameters<typeof subscribeEntitlementStateMock.mockResolvedValue>[0]) {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue(state);
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({ data: rows, error: null });
+  }
+
+  it("a REAL row + public flag off + pilot off: the manage section is shown", async () => {
+    arrange([realRow], { status: "entitled", provider: "google" });
+    await renderPage();
+    expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "manage");
+  });
+
+  it("a REAL row that no longer entitles (not_entitled) shows NO purchase UI with flags off", async () => {
+    arrange([{ ...realRow, status: "expired", expires_at: "2020-01-01T00:00:00.000Z" }], {
+      status: "not_entitled",
+      provider: null,
+    });
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("only a TEST row + flags off: no Google section (legacy-native rendering)", async () => {
+    arrange([{ ...realRow, is_test_purchase: true }], { status: "entitled", provider: "google" });
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("no rows + flags off: no Google section", async () => {
+    arrange([], { status: "not_entitled", provider: null });
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("REAL row but entitlement carried by Stripe + flags off: entitled-elsewhere, never a purchase surface", async () => {
+    arrange([realRow], { status: "entitled", provider: "stripe" });
+    await renderPage();
+    expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "entitled_elsewhere");
+  });
+});

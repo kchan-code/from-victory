@@ -46,7 +46,7 @@ export interface GoogleEntitlementSnapshot {
   readError: boolean;
   /**
    * FV-800: the allowlist answer this snapshot used for the payer's test
-   * rows, when it had to look one up (public flag on and a test row present).
+   * rows, when it had to look one up (a test row present).
    * Pass it to `filterGoogleRowsForEntitlement` so a page scopes its own row
    * read with the same answer instead of a second lookup.
    */
@@ -63,12 +63,11 @@ export interface GoogleCancelableSubscriptionsResult {
  * toward entitlement, capacity, the cancel list and the settings / add-athlete
  * row pick. Callers read the payer's rows (selecting `is_test_purchase`) and
  * pass them through here.
- *   - public flag OFF (pilot): only TEST rows (the payer was already gated by
- *     `isGooglePlayActiveForPayer`, so no extra allowlist read);
- *   - public flag ON: real rows always; TEST rows only when the payer is in
- *     `google_license_testers`. The allowlist is read only if a test row is
- *     present; a lookup error or throw drops test rows (fail closed) and never
- *     affects real rows. `knownAllowlisted` (from the snapshot's
+ *   - FV-801: REAL rows always (every mode; flags gate new purchases only);
+ *   - TEST rows only for an allowlisted payer (public on: `google_license_testers`
+ *     membership; public off: pilot flag + membership). The allowlist is read
+ *     only if a test row is present; a lookup error or throw drops test rows
+ *     (fail closed) and never affects real rows. `knownAllowlisted` (from the snapshot's
  *     `testRowsAllowlisted`) replaces the lookup.
  * `is_test_purchase` is required on the row type so a caller that forgets to
  * select it fails to compile.
@@ -90,9 +89,10 @@ async function scopeGoogleRows<T extends { is_test_purchase: boolean | null }>(
   rows: T[],
   knownAllowlisted?: boolean,
 ): Promise<{ rows: T[]; allowlisted?: boolean }> {
-  if (!isGooglePlayCatalogActive()) {
-    return { rows: rows.filter((r) => r.is_test_purchase === true) };
-  }
+  // FV-801: real rows are ALWAYS kept, in every mode; flags gate NEW purchases
+  // only. Test rows need an allowlisted payer (FV-800); the allowlist is read
+  // only when a test row is present, and a lookup error/throw drops test rows
+  // (fail closed) without ever touching real rows.
   if (!rows.some((r) => r.is_test_purchase === true)) return { rows };
 
   let allowlisted = false;
@@ -100,8 +100,13 @@ async function scopeGoogleRows<T extends { is_test_purchase: boolean | null }>(
     allowlisted = knownAllowlisted;
   } else {
     try {
-      const lookup = await lookupPayerAllowlisted(service, payerId);
-      allowlisted = lookup.ok && lookup.allowlisted;
+      if (isGooglePlayCatalogActive()) {
+        const lookup = await lookupPayerAllowlisted(service, payerId);
+        allowlisted = lookup.ok && lookup.allowlisted;
+      } else {
+        // Public flag off: pilot flag AND allowlisted payer.
+        allowlisted = await isGooglePlayActiveForPayer(service, payerId);
+      }
     } catch {
       allowlisted = false;
     }
@@ -121,24 +126,12 @@ export async function getGoogleEntitlementSnapshotForPayer(
   payerId: string,
   now: Date = new Date(),
 ): Promise<GoogleEntitlementSnapshot> {
-  // FV-669: global flag, or pilot + allowlisted payer. A lookup error is
-  // "not active" (fail closed).
-  if (!(await isGooglePlayActiveForPayer(service, payerId))) {
-    return {
-      level: "blocked",
-      latestEnd: null,
-      activeProductId: null,
-      readError: false,
-    };
-  }
-
-  let query = service
+  // FV-801: no active-for-payer gate. Verified real rows keep granting in
+  // every mode; test rows are scoped below (allowlisted payers only).
+  const { data, error } = await service
     .from("google_subscriptions")
     .select("product_id, status, expires_at, is_test_purchase")
     .eq("payer_id", payerId);
-  // Pilot mode (global flag off): only Google-marked TEST rows can grant.
-  if (!isGooglePlayCatalogActive()) query = query.eq("is_test_purchase", true);
-  const { data, error } = await query;
 
   if (error) {
     console.error(
@@ -153,8 +146,7 @@ export async function getGoogleEntitlementSnapshotForPayer(
     };
   }
 
-  // FV-800: public mode reads all rows; test rows count only for an
-  // allowlisted payer.
+  // Real rows always count; test rows only for an allowlisted payer.
   const scoped = await scopeGoogleRows(
     service,
     payerId,
@@ -231,8 +223,7 @@ export async function hasEverHeldGoogleEntitlement(
   service: ServiceClient,
   payerId: string,
 ): Promise<boolean> {
-  if (!(await isGooglePlayActiveForPayer(service, payerId))) return false;
-
+  // FV-801: not gated on active-for-payer; a real row is history in any mode.
   const { count, error } = await service
     .from("google_subscriptions")
     .select("id", { count: "exact", head: true })
@@ -281,17 +272,11 @@ export async function getGoogleCancelableSubscriptionsForPayer(
   payerId: string,
   now: Date = new Date(),
 ): Promise<GoogleCancelableSubscriptionsResult> {
-  if (!(await isGooglePlayActiveForPayer(service, payerId))) {
-    return { rows: [], readError: false };
-  }
-
-  let query = service
+  // FV-801: real rows are cancelled on deletion in every mode.
+  const { data, error } = await service
     .from("google_subscriptions")
     .select("product_id, purchase_token, status, expires_at, is_test_purchase")
     .eq("payer_id", payerId);
-  // Pilot mode (global flag off): only Google-marked TEST rows are in scope.
-  if (!isGooglePlayCatalogActive()) query = query.eq("is_test_purchase", true);
-  const { data, error } = await query;
 
   if (error) {
     console.error(

@@ -128,14 +128,16 @@ export default async function SubscribePage(props: Props) {
     let appleEverHeld = false;
     let googleEverHeld = false;
     let providerHistoryReadError = false;
-    if (
-      subReadError === null &&
-      !hadStripeSubscriptionBeforeCheckout &&
-      (await isGooglePlayActiveForPayer(createServiceClient(), userId))
-    ) {
+    if (subReadError === null && !hadStripeSubscriptionBeforeCheckout) {
       try {
         const service = createServiceClient();
-        appleEverHeld = await hasEverHeldAppleEntitlement(service, userId);
+        // Apple history stays behind the Google-active gate (unchanged).
+        if (await isGooglePlayActiveForPayer(service, userId)) {
+          appleEverHeld = await hasEverHeldAppleEntitlement(service, userId);
+        }
+        // FV-801: Google history is read in every mode (a verified real
+        // subscription is history whatever the billing flags say), matching
+        // the checkout action, which is the authoritative trial gate.
         googleEverHeld = await hasEverHeldGoogleEntitlement(service, userId);
       } catch {
         providerHistoryReadError = true;
