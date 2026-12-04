@@ -33,6 +33,12 @@ import Link from "next/link";
 //         `google_subscriptions` (supabase migration 20261111120000) and the
 //         binding id in `google_purchase_bindings`. No Google order number is
 //         stored in the database. Adding a column means changing 1e first.
+//       * 1e also discloses `google_license_testers` (same migration):
+//         payer_id, created_at, note (check <= 120 chars is the ONLY content
+//         rule the schema enforces, so 1e promises nothing else about the
+//         note), service-role only, FK cascade from profiles. Rows are added
+//         by hand; no app code inserts. Changing any of that means changing
+//         1e first.
 //       * 8 says deleting an account asks Google to stop renewal and tells the
 //         user when that could not be confirmed (lib/actions/account.ts step
 //         1e, AccountDeletionNotice). It also discloses that the failure
@@ -279,6 +285,15 @@ export default function PrivacyPage() {
           subscription renews, is cancelled, expires, or is refunded, so that access in the
           app stays accurate. Google&apos;s handling of your purchase and payment information
           is governed by Google&apos;s own privacy policy.
+        </p>
+        <p className="mt-3">
+          We keep a short internal list of the From Victory accounts that are allowed to
+          unlock the app with a Google test purchase, such as accounts we use for testing.
+          An entry holds the account&apos;s identifier in our system, the date it was added,
+          and an optional internal note of up to 120 characters. An account is on the list
+          only if we added it ourselves; the app never adds one. Our server reads the list
+          when it handles Google Play purchases for those accounts, and the list cannot be
+          read from the app. An entry is deleted when its account is deleted.
         </p>
         <p className="mt-3">
           A subscription is always bought by the account holder (a parent or guardian, or an
