@@ -224,17 +224,17 @@ Defects found during the matrix:
 | 18 | Grace period | DECIDED 2026-12-04 (KC): 16 days, as the Console shows. Supersedes the 14-day note of 2026-12-02. |
 | 19 | Pause and resubscribe settings match the decision | PARTLY DONE. Resubscribe is off on the seven base plans read. Pause setting not found. |
 | 20 | Hold screen shows only "Choose a plan" | KC DECISION: accept or change before launch |
-| 21 | Allowlist review and test-row cleanup | NOT DONE. KC DECISION. FV-800 (held draft PR #720) makes test subscriptions count only for allowlisted parents in every mode, so no cleanup is needed to enforce that rule. |
+| 21 | Allowlist review and test-row cleanup | NOT DONE. KC DECISION. FV-800 (PR #720, merged and deployed 2026-12-04) makes test subscriptions count only for allowlisted parents in every mode, so no cleanup is needed to enforce that rule. |
 | 22 | The two Google test subscriptions still running | KC DECISION |
 | 23 | Pilot flag: keep or remove at activation | KC DECISION |
 | 24 | Reviewer access to the purchase flow | KC DECISION |
-| 25 | Plan for paying Google families if the flag is rolled back after launch | NOT DONE. FV-801 (approved, in progress, held draft) keeps real subscriptions working with the public flag off: access, cancel on account deletion, notifications and the daily check. |
+| 25 | Plan for paying Google families if the flag is rolled back after launch | DONE in code, NOT VERIFIED in production. FV-801 (PR #721, merged and deployed 2026-12-04) keeps real subscriptions working with the public flag off: access, cancel on account deletion, notifications and the daily check. No real Google subscription exists yet, so this has only been shown by unit tests. |
 | 26 | Promote a billing build beyond internal testing | KC DECISION |
 | 27 | Set `GOOGLE_PLAY_CATALOG_ACTIVE` | KC DECISION |
 | 28 | June billing-library issue | NOT DONE by design. Created at activation. |
 | 29 | Product truths entry for public availability | NOT DONE by design. Written when it becomes true. |
 | 30 | Every purchase is acknowledged within Google's 3-day limit | OPEN. All 16 stored test rows were acknowledged as of 2026-12-04 (Codex snapshot), including an upgrade. Re-check on the first real purchases. |
-| 31 | A parent who already pays through Stripe or Apple cannot start a Google purchase (FV-802) | NOT DONE. The server does not check this when a Google purchase starts. Depends on FV-801. |
+| 31 | A parent who already pays through Stripe or Apple cannot start a Google purchase (FV-802) | NOT DONE. The server does not check this when a Google purchase starts. FV-801, which it depended on, is merged. |
 | 32 | Rate limit on starting and submitting a Google purchase (FV-803) | NOT DONE. KC DECISION: the proposed limit needs a database change. |
 | 33 | A check that the server can read a purchase from Google Play, separate from the sign-in check; runbook access text corrected (FV-804) | NOT DONE. The test purchases in section 2, with their webhooks and stored rows, already show the read works in production. |
 | 34 | Notification retry and dead-letter settings recorded (FV-805) | DONE 2026-12-04. Before the change (read-only): the push subscription retried immediately (no backoff), has no dead-letter topic, a 10-second acknowledgment deadline, 7-day retention, and authenticated push. In the six hours before the read the webhook received 13 requests, all answered 200, so none of those deliveries was rejected. KC approved backoff the same day: the retry policy was changed to exponential backoff, 10 seconds minimum and 600 seconds maximum, and read back after saving. Dead-letter, acknowledgment deadline, retention, endpoint and authentication were left as they were. A failed delivery retried with backoff has not been observed yet. |

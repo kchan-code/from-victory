@@ -256,39 +256,53 @@ covered by unit tests only.
 ## 6. Rollback
 
 Remove `GOOGLE_PLAY_CATALOG_ACTIVE` from Vercel Production and redeploy. No
-new build is needed. What happens next depends on the pilot flag, because
-the server gates on either flag.
+new build is needed. The flags gate new purchases and the purchase screens
+only. Since FV-800 and FV-801 (PRs #720 and #721, merged and deployed
+2026-12-04), a stored real subscription keeps counting in every flag state;
+what the flags change is who can start a purchase and whose test purchases
+count.
 
 **Public flag off and pilot flag off (full rollback).** Every `android-play`
 build returns to consumption-only behaviour and shows "Subscribe to From
 Victory from a web browser at fromvictoryapp.com." (decision record 6.1).
 
-- The Play server actions refuse.
-- The webhook still authenticates each push and answers 200, but reads
-  nothing and writes nothing.
-- The reconcile run skips the Google pass and the stall check.
+- The Play purchase actions refuse.
+- The webhook still authenticates each push. A push for a stored real
+  subscription is processed as normal. A push for a stored test subscription
+  is ignored. A push for a purchase the server has never stored is dropped
+  before any call to Google and answered 200.
+- The daily reconcile still runs the Google pass and the stall check for
+  stored real subscriptions.
+- Test subscriptions count for nobody.
 
 **Public flag off and pilot flag still on (the production state on 2026-12-04).** The
 server is not inert.
 
 - Payers who are not on the allowlist get the consumption-only behaviour
   above.
-- Allowlisted payers keep pilot behaviour: the Play actions, the webhook and
-  the reconcile Google pass and stall check keep running for them, and only Google test
-  purchases count.
-- A real (non-test) Google subscription does not count for anyone in this
-  state, allowlisted or not.
+- Allowlisted payers keep pilot behaviour: they can start a purchase, and
+  their Google test purchases count.
+- A new real (non-test) purchase is still refused for everyone
+  (`checkPurchaseAdmission`), so no real subscription can start in this state.
+- A real subscription that was stored while the public flag was on keeps
+  counting, as in every other state.
 
 For a full rollback, remove both flags.
 
 **Rollback does not cancel or refund anything at Google.** A family that has
-already bought through Google Play keeps being billed by Google, while the
-server stops counting their Google subscription and they lose access in
-the app (`getGoogleEntitlementSnapshotForPayer` returns no access once the
-public flag is off; with only the pilot flag on it counts test purchases for
-allowlisted payers and nothing else). After the first real purchase, rollback
-needs a plan for those families before the flag comes off. No such plan is
-written: KC decision.
+already bought through Google Play keeps being billed by Google. Since FV-801
+the server keeps counting their subscription with the public flag off: they
+keep access, renewals and cancellations from Google are still recorded, the
+daily reconcile still checks them, and deleting the account still asks Google
+to stop renewal. Rollback therefore stops new Google purchases without
+cutting off paying families.
+
+Known limits with both flags off (recorded in PR #721):
+
+- A push for an upgraded or replaced purchase whose new token the server has
+  not stored is dropped. The daily reconcile is the backstop.
+- The dashboard and add-athlete pages still show the web-browser message to a
+  parent with a real Google subscription. Access is not affected.
 
 Evidence for rollback:
 
@@ -297,16 +311,15 @@ Evidence for rollback:
   settings, and offered no Play purchase.
 - The same check on build 14: NOT VERIFIED.
 - Rollback of the public flag itself: NOT VERIFIED. It has never been on.
-- Account deletion while the public flag is off, from the code (not run on a
-  device): `deleteAccount` uses `getGoogleCancelableSubscriptionsForPayer`,
-  which returns nothing when the payer is not active under either flag and
-  loads test rows only in pilot mode. So a real Google subscription is NOT
-  sent to Google for cancellation in that state. This is part of the rollback
-  risk above. It also conflicts with the legal text drafted in PR #684, which
-  says that deleting an account asks Google to stop renewal. So turning the
-  public flag off after real purchases exist would break a published promise,
-  not only create a billing problem. How to handle that case is a KC decision
-  that must be made before the flag is ever turned off with real subscribers.
+- Account deletion while the public flag is off, from the code and unit
+  tests (not run on a device): `deleteAccount` uses
+  `getGoogleCancelableSubscriptionsForPayer`, which since FV-801 returns a
+  payer's real subscriptions in every flag state. This matches the legal text
+  drafted in PR #684, which says that deleting an account asks Google to stop
+  renewal.
+- None of the flag-off behaviour for a real subscription has been observed in
+  production: no real Google subscription exists yet. All stored rows are
+  test purchases.
 
 ## 7. What must be published together
 
