@@ -678,12 +678,16 @@ describe("GooglePlaySubscribeSection manage and entitled-elsewhere modes", () =>
 
     Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
     fireEvent.click(screen.getByTestId("google-state-primary"));
+    // FV-809: same race, the restore button is disabled while a transition is pending.
+    await waitFor(() => expect(screen.getByTestId("google-manage-restore")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-manage-restore"));
     await waitFor(() => expect(screen.getByTestId("google-state-offline")).toBeInTheDocument());
     expect(screen.getByText("Connect to the internet to subscribe or restore a purchase.")).toBeInTheDocument();
 
     Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
     fireEvent.click(screen.getByTestId("google-state-primary"));
+    // FV-809: same race, the restore button is disabled while a transition is pending.
+    await waitFor(() => expect(screen.getByTestId("google-manage-restore")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-manage-restore"));
     await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
     expect(screen.getByText("Google Play couldn't complete this. Please try again.")).toBeInTheDocument();
