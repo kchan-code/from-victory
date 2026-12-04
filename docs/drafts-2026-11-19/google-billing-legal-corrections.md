@@ -1,5 +1,7 @@
 # Corrections to PR #684 (Google Play billing legal draft) (DRAFT for KC)
 
+> **SUPERSEDED IN PART (2026-12-04).** This draft was written against an earlier head of PR #684. Since then #684 changed and is the source of truth for wording: `/delete-account` is covered; the deletion-alert paragraph now says the alert goes to our operational alert address, is not deleted on a fixed schedule, and that the email provider may keep its own delivery records (no 30/90-day or owner-only promise, so OPEN CHOICE 1 below is closed with neither option); Privacy 1e discloses the Google test-purchase allowlist. OPEN CHOICE 2 was decided as Option A: publish together with turning the flag on. Read the before/after text below as history, not as pending edits.
+
 Summary line 1: PR #684 (`chore/fv-667-google-play-legal-draft`, open, DO NOT MERGE) adds Google Play text to `/privacy` and `/terms`. It does not touch `/delete-account`, it understates what the deletion alert email contains, and it sets no retention or access rule for that email.
 Summary line 2: This draft gives exact before/after text for each gap, and says how each passage must read while Google billing is OFF versus after it is turned on.
 Summary line 3: Four more inaccuracies found while reading the code are listed at the end (refund routing, "receive and store only", the on-screen-only notice, the billing library).
