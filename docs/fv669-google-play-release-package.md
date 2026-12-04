@@ -39,9 +39,13 @@ From Victory parent accounts on the server allowlist).
   by in-app upgrade, and yearly), a declined card,
   the 7-day free trial, payment decline through grace to hold, hold recovery,
   early refund with access removed, and a second device.
-- A yearly purchase, a user cancel, expiry and an in-app upgrade ran on build
-  13 and again on build 14 (2026-12-04, rows 21 to 24). Restore purchases ran
-  on build 13 and again on build 14 (2026-12-04).
+- On build 13: a tier 1 yearly purchase (row 2), a user cancel (row 4),
+  expiry (row 5) and an in-app upgrade from 1 to 2 athletes (row 10).
+- On build 14 (2026-12-04): an in-app upgrade from 1 to 2 athletes (row 21),
+  a user cancel (row 22), expiry (row 23) and a tier 2 yearly purchase
+  (row 24). Tier 1 yearly was not repeated on build 14, and tier 2 monthly
+  was reached on build 14 only by upgrade, not by a first purchase.
+- Restore purchases ran on build 13 and again on build 14 (2026-12-04).
 - On build 13 only: the over-capacity seat selection screen (row 9).
 - Server recording: for four runs (the first pilot purchase, the refund run,
   the hold recovery run and the trial run) the stored row, including the
