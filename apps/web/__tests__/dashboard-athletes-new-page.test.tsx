@@ -45,12 +45,20 @@ const {
       provider: "google" | "stripe" | "apple" | "comp" | null;
     }> => ({ status: "not_entitled", provider: null }),
   ),
-  googleSnapshotMock: vi.fn(async () => ({
-    level: "full",
-    latestEnd: null,
-    activeProductId: "family.1",
-    readError: false,
-  })),
+  googleSnapshotMock: vi.fn(
+    async (): Promise<{
+      level: string;
+      latestEnd: null;
+      activeProductId: string;
+      readError: boolean;
+      testRowsAllowlisted?: boolean;
+    }> => ({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+    }),
+  ),
   activeAppleProductIdMock: vi.fn(async () => null as string | null),
   capacityForAppleProductMock: vi.fn(),
 }));

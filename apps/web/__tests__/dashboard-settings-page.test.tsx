@@ -83,12 +83,20 @@ const {
       provider: "google" | "stripe" | "apple" | "comp" | null;
     }> => ({ status: "not_entitled", provider: null }),
   ),
-  googleSnapshotMock: vi.fn(async () => ({
-    level: "full",
-    latestEnd: null,
-    activeProductId: "family.1",
-    readError: false,
-  })),
+  googleSnapshotMock: vi.fn(
+    async (): Promise<{
+      level: string;
+      latestEnd: null;
+      activeProductId: string;
+      readError: boolean;
+      testRowsAllowlisted?: boolean;
+    }> => ({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+    }),
+  ),
   // FV-578/FV-580 — the centralized `apple_subscriptions` accessor. Defaults
   // to "no active Apple entitlement, read succeeded"; individual tests
   // override per case, including the FV-580 `readError: true` case.
