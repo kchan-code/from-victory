@@ -8,6 +8,7 @@
 > - A build with Play Billing switched on (`FV_PLAY_BILLING=1`) has two separate gates:
 >   - **Internal testing track only, for testing:** allowed with the owner's explicit go-ahead for that upload. The full FV-763 check needs exactly this (a signed internal-track billing build with a license tester; see `docs/fv763-minified-billing-check.md`), so FV-763 cannot be a precondition for it. Do the static and local parts of FV-763 first. A test-only build that carries debug settings is never promoted to another track. The "Locked facts" row and section 4 below say the same.
 >   - **Any wider track (closed, open, production), and switching billing on for customers:** not until FV-763 has passed in full, the FV-668 test matrix has passed, and the owner approves the FV-669 activation package.
+> - **FV-669 documents (drafts, 2026-12-04):** the activation steps and rollback are in `docs/google-play-activation-runbook.md`; the build 14 release package (what was tested, evidence index, go / no-go list) is in `docs/fv669-google-play-release-package.md`. Neither authorizes anything.
 >
 > **Current state — 2026-11-03 (read this first; it supersedes older lines below).**
 > - Play Console is enrolled as an organization (From Victory LLC). The app record exists. v8 (1.0.0) is on Internal testing (v7 on Closed testing "Alpha"). **The next upload needs `versionCode` ≥ 9.**

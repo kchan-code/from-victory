@@ -10,6 +10,17 @@ Format: date, what it is, why it matters to a buyer. Facts only — no positioni
 
 ---
 
+## 2026-12-04: Google Play subscriptions are built and tested internally; not available to the public (FV-669)
+
+- Subscribing through Google Play inside the Android app is built. It has been tested
+  on an internal test build only, with Google test purchases only. No real charge has
+  been made through Google Play. Testing was on emulators, not on a physical phone.
+- It is not available to the public. The Android app on Google Play still shows no
+  price and no subscribe button.
+- An Android parent still subscribes on the website, from a web browser.
+- There is nothing to market yet. Turning it on is a separate decision that has not
+  been made, and this entry does not say when or whether it will be.
+
 ## 2026-11-19: A help page exists at /help (FV-766; effective when the PR deploys)
 
 - There is now a help page at fromvictoryapp.com/help with short answers on: a paid
