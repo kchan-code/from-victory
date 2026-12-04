@@ -997,14 +997,34 @@ describe("/dashboard/settings — Google row scope (FV-800)", () => {
 
   it("a test row kept by the shared filter (allowlisted payer, public flag on) is the row shown", async () => {
     arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: true,
+    });
     await renderPage();
     expect(googleFilterMock).toHaveBeenCalledWith(
       expect.anything(),
       "parent-1",
       [testRow],
-      undefined,
+      true,
     );
     expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "manage");
+  });
+
+  it("passes the snapshot's allowlist answer (false) to the shared filter, never a second lookup", async () => {
+    arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: false,
+    });
+    await renderPage();
+    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow], false);
   });
 
   it("a row dropped by the shared filter is not shown (status unavailable, never a stale row)", async () => {

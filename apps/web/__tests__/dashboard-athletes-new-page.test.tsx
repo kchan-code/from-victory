@@ -516,17 +516,37 @@ describe("NewAthletePage — Google row scope (FV-800)", () => {
 
   it("picks its row through the shared entitlement filter (a kept test row drives the prompt)", async () => {
     arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: true,
+    });
     render(await NewAthletePage());
     expect(googleFilterMock).toHaveBeenCalledWith(
       expect.anything(),
       "parent-1",
       [testRow],
-      undefined,
+      true,
     );
     expect(
       JSON.parse(screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!)
         .currentProductId,
     ).toBe("family.1");
+  });
+
+  it("passes the snapshot's allowlist answer (false) to the shared filter, never a second lookup", async () => {
+    arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: false,
+    });
+    render(await NewAthletePage());
+    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow], false);
   });
 
   it("a row the shared filter drops never drives the upgrade prompt", async () => {
