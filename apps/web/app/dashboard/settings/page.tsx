@@ -44,12 +44,14 @@ import {
 } from "@/lib/subscriptions/google-product-catalog";
 import { createClient } from "@/lib/supabase/server";
 import { isGooglePlayActiveForPayer } from "@/lib/subscriptions/google-play-pilot";
-import { isGooglePlayCatalogActive } from "@/lib/subscriptions/google-product-catalog";
 import { createServiceClient } from "@/lib/supabase/service";
 import { getDisplayedAppleProductIdResult } from "@/lib/subscriptions/apple";
 import { priceIdToLabel } from "@/lib/subscriptions/plans";
 import { GooglePlaySubscribeSection } from "@/components/subscribe/GooglePlaySubscribeSection";
-import { getGoogleEntitlementSnapshotForPayer } from "@/lib/subscriptions/google";
+import {
+  filterGoogleRowsForEntitlement,
+  getGoogleEntitlementSnapshotForPayer,
+} from "@/lib/subscriptions/google";
 import { googleSubscriptionAccessLevel } from "@/lib/subscriptions/google-access-level";
 import type { GoogleSubscriptionStatus } from "@/lib/subscriptions/google-access-level";
 
@@ -281,14 +283,17 @@ export default async function DashboardSettingsPage() {
         } else {
           const { data: googleRows, error: googleRowsError } = await service
           .from("google_subscriptions")
-          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at, auto_renewing")
-          .eq("payer_id", userId)
-          // FV-669: pilot mode (public flag off) shows TEST rows only; public mode
-      // shows real rows only, as before.
-      .eq("is_test_purchase", !isGooglePlayCatalogActive());
-          if (!googleRowsError && googleRows && googleRows.length > 0) {
+          .select("product_id, base_plan_id, offer_id, status, expires_at, acknowledged, created_at, auto_renewing, is_test_purchase")
+          .eq("payer_id", userId);
+          // FV-800: same scope as the snapshot (test rows only for an
+          // allowlisted payer, in every mode).
+          const scopedGoogleRows =
+            !googleRowsError && googleRows
+              ? await filterGoogleRowsForEntitlement(service, userId, googleRows)
+              : [];
+          if (scopedGoogleRows.length > 0) {
             const levelRank = { full: 2, degraded: 1, blocked: 0 } as const;
-            const sorted = [...googleRows]
+            const sorted = [...scopedGoogleRows]
               .filter((row) => row.product_id === snapshot.activeProductId)
               .sort((a, b) => {
                 const aLevel = googleSubscriptionAccessLevel(

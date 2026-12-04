@@ -19,6 +19,7 @@ const {
   trialStateMock,
   trialQuoteMock,
   athleteCountMock,
+  googleFilterMock,
   googleRowsMock,
   entitlementStateMock,
   googleSnapshotMock,
@@ -31,6 +32,7 @@ const {
   trialStateMock: vi.fn(),
   trialQuoteMock: vi.fn(),
   athleteCountMock: vi.fn(async () => ({ count: 0, error: null })),
+  googleFilterMock: vi.fn(async (_service: unknown, _payerId: string, rows: unknown[]) => rows),
   googleRowsMock: vi.fn(
     async (): Promise<{ data: Array<Record<string, unknown>>; error: { message: string } | null }> => ({
       data: [],
@@ -74,9 +76,7 @@ vi.mock("@/lib/supabase/service", () => ({
       if (table === "google_subscriptions") {
         return {
           select: () => ({
-            eq: () => ({
-              eq: googleRowsMock,
-            }),
+            eq: googleRowsMock,
           }),
         };
       }
@@ -98,6 +98,7 @@ vi.mock("@/lib/subscriptions/subscribe-guard", () => ({
 }));
 vi.mock("@/lib/subscriptions/google", () => ({
   getGoogleEntitlementSnapshotForPayer: googleSnapshotMock,
+  filterGoogleRowsForEntitlement: googleFilterMock,
 }));
 
 // FV-745: the page reads the CAPACITY accessor (a billing-retry Apple row is
@@ -488,5 +489,47 @@ describe("NewAthletePage — Google upgrade target tier (FV-796)", () => {
     expect(upgrade.nextCapacity).toBeNull();
     expect(upgrade.nextProductId).toBeNull();
     expect(upgrade.nextBasePlanId).toBeNull();
+  });
+});
+
+describe("NewAthletePage — Google row scope (FV-800)", () => {
+  const testRow = {
+    product_id: "family.1",
+    base_plan_id: "yearly",
+    offer_id: null,
+    status: "active",
+    acknowledged: true,
+    expires_at: "2099-01-01T00:00:00.000Z",
+    created_at: "2026-01-01T00:00:00.000Z",
+    is_test_purchase: true,
+  };
+
+  function arrange() {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    requireParentMock.mockResolvedValue({ userId: "parent-1" });
+    shellCapabilityMock.mockReturnValue("android-play");
+    entitlementStateMock.mockResolvedValue({ status: "entitled", provider: "google" });
+    trialStateMock.mockResolvedValue({ kind: "not_trialing" });
+    athleteCountMock.mockResolvedValue({ count: 1, error: null });
+    googleRowsMock.mockResolvedValue({ data: [testRow], error: null });
+  }
+
+  it("picks its row through the shared entitlement filter (a kept test row drives the prompt)", async () => {
+    arrange();
+    render(await NewAthletePage());
+    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow]);
+    expect(
+      JSON.parse(screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!)
+        .currentProductId,
+    ).toBe("family.1");
+  });
+
+  it("a row the shared filter drops never drives the upgrade prompt", async () => {
+    arrange();
+    googleFilterMock.mockResolvedValueOnce([]);
+    render(await NewAthletePage());
+    expect(
+      JSON.parse(screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!),
+    ).toBeNull();
   });
 });

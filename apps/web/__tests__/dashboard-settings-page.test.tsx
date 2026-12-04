@@ -57,6 +57,7 @@ const {
   shellCapabilityMock,
   getUserMock,
   maybeSingleMock,
+  googleFilterMock,
   googleRowsMock,
   subscribeEntitlementStateMock,
   googleSnapshotMock,
@@ -69,6 +70,7 @@ const {
   shellCapabilityMock: vi.fn(() => null as "legacy-native" | "ios-iap" | "android-play" | null),
   getUserMock: vi.fn(async () => ({ data: { user: { email: "kim@example.com" } } })),
   maybeSingleMock: vi.fn(),
+  googleFilterMock: vi.fn(async (_service: unknown, _payerId: string, rows: unknown[]) => rows),
   googleRowsMock: vi.fn(
     async (): Promise<{ data: Array<Record<string, unknown>>; error: { message: string } | null }> => ({
       data: [],
@@ -111,6 +113,7 @@ vi.mock("@/lib/subscriptions/subscribe-guard", () => ({
 }));
 vi.mock("@/lib/subscriptions/google", () => ({
   getGoogleEntitlementSnapshotForPayer: googleSnapshotMock,
+  filterGoogleRowsForEntitlement: googleFilterMock,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -136,9 +139,7 @@ vi.mock("@/lib/supabase/service", () => ({
       if (table === "google_subscriptions") {
         return {
           select: () => ({
-            eq: () => ({
-              eq: googleRowsMock,
-            }),
+            eq: googleRowsMock,
           }),
         };
       }
@@ -970,5 +971,41 @@ describe("/dashboard/settings — android-play Google Play gating and trial wind
     expect(stub).toHaveAttribute("data-trial", "false");
     expect(stub).toHaveAttribute("data-status-label", "Active");
     expect(stub).toHaveAttribute("data-canceled", "false");
+  });
+});
+
+describe("/dashboard/settings — Google row scope (FV-800)", () => {
+  const testRow = {
+    product_id: "family.1",
+    base_plan_id: "yearly",
+    offer_id: null,
+    status: "active",
+    expires_at: "2099-01-01T00:00:00.000Z",
+    acknowledged: true,
+    auto_renewing: true,
+    created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    is_test_purchase: true,
+  };
+
+  function arrange() {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({ status: "entitled", provider: "google" });
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({ data: [testRow], error: null });
+  }
+
+  it("a test row kept by the shared filter (allowlisted payer, public flag on) is the row shown", async () => {
+    arrange();
+    await renderPage();
+    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow]);
+    expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "manage");
+  });
+
+  it("a row dropped by the shared filter is not shown (status unavailable, never a stale row)", async () => {
+    arrange();
+    googleFilterMock.mockResolvedValueOnce([]);
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
   });
 });

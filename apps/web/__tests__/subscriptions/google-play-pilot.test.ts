@@ -9,8 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("server-only", () => ({}));
-vi.mock("@/lib/subscriptions/google-play-auth", () => ({
+vi.mock("server-only", () => ({}));vi.mock("@/lib/subscriptions/google-play-auth", () => ({
   getPlayAccessToken: async () => "FAKE_ACCESS_TOKEN",
 }));
 vi.mock("@/lib/monitoring/deliver", () => ({ deliverInBackground: () => {} }));
@@ -97,6 +96,7 @@ import {
   isGooglePlayPilotActive,
 } from "@/lib/subscriptions/google-product-catalog";
 import {
+  filterGoogleRowsForEntitlement,
   getGoogleCancelableSubscriptionsForPayer,
   getGoogleEntitlementSnapshotForPayer,
   hasEverHeldGoogleEntitlement,
@@ -303,6 +303,122 @@ describe("getGoogleCancelableSubscriptionsForPayer", () => {
     flags({ global: "1" });
     subRows = [activeRow({ is_test_purchase: false })];
     expect((await getGoogleCancelableSubscriptionsForPayer(service(), PAYER)).rows).toHaveLength(1);
+  });
+});
+
+// FV-800: a TEST row counts only while its payer is allowlisted, in every mode.
+describe("FV-800 test rows with the public flag ON: allowlisted | not allowlisted | lookup error", () => {
+  const testRow = () => activeRow({ purchase_token: "t" });
+  const realRow = () =>
+    activeRow({ purchase_token: "r", is_test_purchase: false, product_id: "family.2" });
+
+  type Setup = "allowlisted" | "not allowlisted" | "lookup error" | "lookup throws";
+  function arrange(setup: Setup) {
+    flags({ global: "1" });
+    if (setup === "allowlisted") testers.add(PAYER);
+    if (setup === "lookup error") {
+      testers.add(PAYER);
+      testerError = true;
+    }
+    if (setup === "lookup throws") testerThrows = true;
+  }
+
+  it.each([
+    ["allowlisted", "full"],
+    ["not allowlisted", "blocked"],
+    ["lookup error", "blocked"],
+    ["lookup throws", "blocked"],
+  ] as const)("snapshot, only a test row, %s -> %s", async (setup, level) => {
+    arrange(setup);
+    subRows = [testRow()];
+    const snap = await getGoogleEntitlementSnapshotForPayer(service(), PAYER);
+    expect(snap.level).toBe(level);
+    expect(snap.readError).toBe(false);
+    expect(snap.activeProductId).toBe(level === "full" ? "family.1" : null);
+  });
+
+  it.each(["allowlisted", "not allowlisted", "lookup error", "lookup throws"] as const)(
+    "snapshot, real row + test row, %s: the real row always grants and is never a read error",
+    async (setup) => {
+      arrange(setup);
+      subRows = [testRow(), realRow()];
+      const snap = await getGoogleEntitlementSnapshotForPayer(service(), PAYER);
+      expect(snap.level).toBe("full");
+      expect(snap.readError).toBe(false);
+      // Equal rank + expiry: first row wins; for a non-allowlisted payer the
+      // test row is gone, so the real row is the one chosen.
+      if (setup !== "allowlisted") expect(snap.activeProductId).toBe("family.2");
+    },
+  );
+
+  it("snapshot, real row only: no allowlist read at all", async () => {
+    arrange("lookup error");
+    subRows = [realRow()];
+    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).level).toBe("full");
+    expect(testerQueries()).toEqual([]);
+  });
+
+  it.each([
+    ["allowlisted", ["t", "r"]],
+    ["not allowlisted", ["r"]],
+    ["lookup error", ["r"]],
+    ["lookup throws", ["r"]],
+  ] as const)("cancel list, test + real row, %s -> %j", async (setup, tokens) => {
+    arrange(setup);
+    subRows = [testRow(), realRow()];
+    const res = await getGoogleCancelableSubscriptionsForPayer(service(), PAYER);
+    expect(res.readError).toBe(false);
+    expect(res.rows.map((r) => r.purchase_token)).toEqual(tokens);
+  });
+
+  it("cancel list, only a test row, lookup error: empty, not a read error", async () => {
+    arrange("lookup error");
+    subRows = [testRow()];
+    expect(await getGoogleCancelableSubscriptionsForPayer(service(), PAYER)).toEqual({
+      rows: [],
+      readError: false,
+    });
+  });
+
+  it("pilot flag only (public OFF): behaviour unchanged, real rows still never grant", async () => {
+    flags({ pilot: "1" });
+    testers.add(PAYER);
+    subRows = [realRow()];
+    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).level).toBe("blocked");
+    subRows = [testRow(), realRow()];
+    const res = await getGoogleCancelableSubscriptionsForPayer(service(), PAYER);
+    expect(res.rows.map((r) => r.purchase_token)).toEqual(["t"]);
+  });
+});
+
+describe("filterGoogleRowsForEntitlement (FV-800 shared row scope)", () => {
+  const rows = [
+    { id: "t", is_test_purchase: true },
+    { id: "r", is_test_purchase: false },
+  ];
+  const ids = (xs: Array<{ id: string }>) => xs.map((x) => x.id);
+
+  it("public ON + allowlisted keeps both; not allowlisted or error keeps real only", async () => {
+    flags({ global: "1" });
+    testers.add(PAYER);
+    expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows))).toEqual(["t", "r"]);
+    testers.clear();
+    expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows))).toEqual(["r"]);
+    testers.add(PAYER);
+    testerError = true;
+    expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows))).toEqual(["r"]);
+  });
+
+  it("public ON, no test rows: no allowlist read", async () => {
+    flags({ global: "1" });
+    await filterGoogleRowsForEntitlement(service(), PAYER, [rows[1]!]);
+    expect(testerQueries()).toEqual([]);
+  });
+
+  it("public OFF (pilot): test rows only, no allowlist read", async () => {
+    flags({ pilot: "1" });
+    expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows))).toEqual(["t"]);
+    expect(testerQueries()).toEqual([]);
   });
 });
 
