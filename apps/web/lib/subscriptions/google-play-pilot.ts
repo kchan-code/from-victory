@@ -15,7 +15,8 @@
  *
  * Pilot mode is narrower than the global flag: purchases are admitted only if
  * Google marks them as test purchases (see `checkPurchaseAdmission`), and
- * entitlement reads count only test rows (see `subscriptions/google.ts`).
+ * a test row counts toward entitlement only for an allowlisted payer. A
+ * verified real row counts in every mode (FV-801; see `subscriptions/google.ts`).
  *
  * This module is deliberately light (no Google API / auth imports) so pages
  * and actions can import it without pulling in the purchase pipeline.
@@ -75,8 +76,8 @@ export async function isGooglePlayActiveForPayer(
 }
 
 /**
- * Allowlisted payer ids, for the pilot-mode cron/health passes. Returns null on
- * a lookup error (callers treat null as "do nothing").
+ * Allowlisted payer ids, for the cron/health passes. Returns null on a lookup
+ * error (callers then leave out test rows and still handle real rows).
  */
 export async function listAllowlistedPayerIds(service: ServiceClient): Promise<string[] | null> {
   try {

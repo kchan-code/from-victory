@@ -140,8 +140,8 @@ export async function processGoogleNotification(
   const service = createServiceClient();
 
   // FV-801: flags gate NEW purchases only. An OWNED verified real row is
-  // processed in every mode; an owned TEST row needs an allowlisted payer in
-  // every mode; an unowned token goes through the unchanged
+  // processed in every mode; an owned TEST row needs a flag (public or
+  // pilot) on AND an allowlisted payer, and is ignored with both flags off; an unowned token goes through the unchanged
   // `checkPurchaseAdmission` (FV-669: pilot admits only allowlisted payers'
   // Google-marked test purchases). With both flags off an unowned token is
   // dropped before any Google call, so admission never widens.
