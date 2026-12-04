@@ -481,6 +481,9 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-subscribe-submit"));
     await waitFor(() => screen.getByTestId("google-state-already_owned_restore"));
+    // FV-809: the button is disabled while the purchase transition is still
+    // pending; a click on a disabled button is dropped, so wait for it.
+    await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Restore purchases"));
     await waitFor(() =>
       expect(screen.getByTestId("google-state-no_purchases_to_restore")).toBeInTheDocument(),
@@ -499,6 +502,9 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-subscribe-submit"));
     await waitFor(() => screen.getByTestId("google-state-already_owned_restore"));
+    // FV-809: the button is disabled while the purchase transition is still
+    // pending; a click on a disabled button is dropped, so wait for it.
+    await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Restore purchases"));
   }
 
