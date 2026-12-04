@@ -302,7 +302,11 @@ Evidence for rollback:
   which returns nothing when the payer is not active under either flag and
   loads test rows only in pilot mode. So a real Google subscription is NOT
   sent to Google for cancellation in that state. This is part of the rollback
-  risk above.
+  risk above. It also conflicts with the legal text drafted in PR #684, which
+  says that deleting an account asks Google to stop renewal. So turning the
+  public flag off after real purchases exist would break a published promise,
+  not only create a billing problem. How to handle that case is a KC decision
+  that must be made before the flag is ever turned off with real subscribers.
 
 ## 7. What must be published together
 
