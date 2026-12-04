@@ -25,14 +25,14 @@ const LEVEL_RANK: Record<AccessLevel, number> = {
 };
 
 type GoogleEntitlementRow = {
-  is_test_purchase?: boolean | null;
+  is_test_purchase: boolean | null;
   product_id: string;
   status: GoogleSubscriptionStatus;
   expires_at: string | null;
 };
 
 type GoogleCancelableSubscriptionRow = {
-  is_test_purchase?: boolean | null;
+  is_test_purchase: boolean | null;
   product_id: string;
   purchase_token: string;
   status: GoogleSubscriptionStatus;
@@ -44,6 +44,13 @@ export interface GoogleEntitlementSnapshot {
   latestEnd: string | null;
   activeProductId: string | null;
   readError: boolean;
+  /**
+   * FV-800: the allowlist answer this snapshot used for the payer's test
+   * rows, when it had to look one up (public flag on and a test row present).
+   * Pass it to `filterGoogleRowsForEntitlement` so a page scopes its own row
+   * read with the same answer instead of a second lookup.
+   */
+  testRowsAllowlisted?: boolean;
 }
 
 export interface GoogleCancelableSubscriptionsResult {
@@ -61,24 +68,48 @@ export interface GoogleCancelableSubscriptionsResult {
  *   - public flag ON: real rows always; TEST rows only when the payer is in
  *     `google_license_testers`. The allowlist is read only if a test row is
  *     present; a lookup error or throw drops test rows (fail closed) and never
- *     affects real rows.
+ *     affects real rows. `knownAllowlisted` (from the snapshot's
+ *     `testRowsAllowlisted`) replaces the lookup.
+ * `is_test_purchase` is required on the row type so a caller that forgets to
+ * select it fails to compile.
  */
 export async function filterGoogleRowsForEntitlement<
-  T extends { is_test_purchase?: boolean | null },
->(service: ServiceClient, payerId: string, rows: T[]): Promise<T[]> {
+  T extends { is_test_purchase: boolean | null },
+>(
+  service: ServiceClient,
+  payerId: string,
+  rows: T[],
+  knownAllowlisted?: boolean,
+): Promise<T[]> {
+  return (await scopeGoogleRows(service, payerId, rows, knownAllowlisted)).rows;
+}
+
+async function scopeGoogleRows<T extends { is_test_purchase: boolean | null }>(
+  service: ServiceClient,
+  payerId: string,
+  rows: T[],
+  knownAllowlisted?: boolean,
+): Promise<{ rows: T[]; allowlisted?: boolean }> {
   if (!isGooglePlayCatalogActive()) {
-    return rows.filter((r) => r.is_test_purchase === true);
+    return { rows: rows.filter((r) => r.is_test_purchase === true) };
   }
-  if (!rows.some((r) => r.is_test_purchase === true)) return rows;
+  if (!rows.some((r) => r.is_test_purchase === true)) return { rows };
 
   let allowlisted = false;
-  try {
-    const lookup = await lookupPayerAllowlisted(service, payerId);
-    allowlisted = lookup.ok && lookup.allowlisted;
-  } catch {
-    allowlisted = false;
+  if (knownAllowlisted !== undefined) {
+    allowlisted = knownAllowlisted;
+  } else {
+    try {
+      const lookup = await lookupPayerAllowlisted(service, payerId);
+      allowlisted = lookup.ok && lookup.allowlisted;
+    } catch {
+      allowlisted = false;
+    }
   }
-  return allowlisted ? rows : rows.filter((r) => r.is_test_purchase !== true);
+  return {
+    rows: allowlisted ? rows : rows.filter((r) => r.is_test_purchase !== true),
+    allowlisted,
+  };
 }
 
 function bestLevel(a: AccessLevel, b: AccessLevel): AccessLevel {
@@ -124,11 +155,12 @@ export async function getGoogleEntitlementSnapshotForPayer(
 
   // FV-800: public mode reads all rows; test rows count only for an
   // allowlisted payer.
-  const scopedRows = await filterGoogleRowsForEntitlement(
+  const scoped = await scopeGoogleRows(
     service,
     payerId,
     (data ?? []) as GoogleEntitlementRow[],
   );
+  const scopedRows = scoped.rows;
 
   let level: AccessLevel = "blocked";
   let latestEndMs: number | null = null;
@@ -172,6 +204,9 @@ export async function getGoogleEntitlementSnapshotForPayer(
     latestEnd,
     activeProductId,
     readError: false,
+    ...(scoped.allowlisted === undefined
+      ? {}
+      : { testRowsAllowlisted: scoped.allowlisted }),
   };
 }
 

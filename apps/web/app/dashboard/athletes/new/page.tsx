@@ -183,6 +183,7 @@ export default async function NewAthletePage() {
       service,
       parentId,
       googleRows ?? [],
+      snapshot.testRowsAllowlisted,
     );
     const sorted =
       snapshot.activeProductId === null

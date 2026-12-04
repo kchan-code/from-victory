@@ -420,6 +420,26 @@ describe("filterGoogleRowsForEntitlement (FV-800 shared row scope)", () => {
     expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows))).toEqual(["t"]);
     expect(testerQueries()).toEqual([]);
   });
+
+  it("public ON + a known allowlist answer: uses it and does not read the allowlist again", async () => {
+    flags({ global: "1" });
+    testers.add(PAYER);
+    expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows, false))).toEqual(["r"]);
+    testers.clear();
+    expect(ids(await filterGoogleRowsForEntitlement(service(), PAYER, rows, true))).toEqual(["t", "r"]);
+    expect(testerQueries()).toEqual([]);
+  });
+
+  it("the snapshot reports the allowlist answer it used, only when it looked one up", async () => {
+    flags({ global: "1" });
+    subRows = [activeRow({ is_test_purchase: true })];
+    testers.add(PAYER);
+    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).testRowsAllowlisted).toBe(true);
+    testers.clear();
+    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).testRowsAllowlisted).toBe(false);
+    subRows = [activeRow({ is_test_purchase: false })];
+    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).testRowsAllowlisted).toBeUndefined();
+  });
 });
 
 describe("hasEverHeldGoogleEntitlement", () => {

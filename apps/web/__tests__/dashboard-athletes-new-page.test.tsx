@@ -517,7 +517,12 @@ describe("NewAthletePage — Google row scope (FV-800)", () => {
   it("picks its row through the shared entitlement filter (a kept test row drives the prompt)", async () => {
     arrange();
     render(await NewAthletePage());
-    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow]);
+    expect(googleFilterMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "parent-1",
+      [testRow],
+      undefined,
+    );
     expect(
       JSON.parse(screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!)
         .currentProductId,

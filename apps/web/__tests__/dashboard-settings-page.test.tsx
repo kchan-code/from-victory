@@ -998,7 +998,12 @@ describe("/dashboard/settings — Google row scope (FV-800)", () => {
   it("a test row kept by the shared filter (allowlisted payer, public flag on) is the row shown", async () => {
     arrange();
     await renderPage();
-    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow]);
+    expect(googleFilterMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "parent-1",
+      [testRow],
+      undefined,
+    );
     expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "manage");
   });
 
@@ -1007,5 +1012,6 @@ describe("/dashboard/settings — Google row scope (FV-800)", () => {
     googleFilterMock.mockResolvedValueOnce([]);
     await renderPage();
     expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+    expect(screen.getByTestId("subscription-status-unavailable")).toBeInTheDocument();
   });
 });

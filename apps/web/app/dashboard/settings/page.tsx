@@ -289,7 +289,12 @@ export default async function DashboardSettingsPage() {
           // allowlisted payer, in every mode).
           const scopedGoogleRows =
             !googleRowsError && googleRows
-              ? await filterGoogleRowsForEntitlement(service, userId, googleRows)
+              ? await filterGoogleRowsForEntitlement(
+                  service,
+                  userId,
+                  googleRows,
+                  snapshot.testRowsAllowlisted,
+                )
               : [];
           if (scopedGoogleRows.length > 0) {
             const levelRank = { full: 2, degraded: 1, blocked: 0 } as const;
