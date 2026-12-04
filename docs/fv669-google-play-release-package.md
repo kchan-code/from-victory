@@ -39,11 +39,13 @@ From Victory parent accounts on the server allowlist).
   the 7-day free trial, payment decline through grace to hold, hold recovery,
   early refund with access removed, and a second device.
 - On build 13 (not repeated on 14): a yearly purchase, a user cancel, expiry,
-  an in-app upgrade, the over-capacity seat selection screen, and Restore
-  purchases.
-- Server recording: purchases were verified with Google, stored and
-  acknowledged. The stored rows for the first pilot purchase, the refund run,
-  the hold recovery run and the trial run were reported by Codex.
+  an in-app upgrade, and the over-capacity seat selection screen. Restore
+  purchases ran on build 13 and again on build 14 (2026-12-04).
+- Server recording: for four runs (the first pilot purchase, the refund run,
+  the hold recovery run and the trial run) the stored row, including the
+  acknowledged flag, was reported by Codex from a read-only production check.
+  The other PASS rows rest on the webhook status and what the app showed; no
+  stored row was read for them.
 - Native code is recorded as unchanged between build 11 and build 13. Build
   14 was built from a later commit that adds the declined-payment message
   (FV-793).
@@ -58,7 +60,7 @@ From Victory parent accounts on the server allowlist).
 - **No physical Android device has been used.** Emulators only.
 - A Restore tap from a second device or a second install on build 14. Restore was run only on the device and account that made the purchase (2026-12-04, PASS).
 - A yearly purchase on build 14, and any yearly purchase above tier 1.
-- A tier 2 purchase on build 14 (tier 2 was bought on builds 12 and 13).
+- A tier 2 purchase on build 14 (tier 2 was bought on build 13).
 - Downgrade. There is no in-app Google downgrade path. Not run.
 - Whether a charge-back removes access early. The one run was inconclusive.
 - Upgrade during a trial, re-subscribing from outside the app, switching
@@ -128,9 +130,14 @@ and the test trial lasts 3 minutes.
 
 Earlier Play-side checks (FV-763, minified build): on test-only build 12,
 2026-11-25, the product query returned all five products with monthly and
-yearly prices, and one purchase and one restore completed. On build 14 the
-matrix above shows product prices, purchases and server recording on the
-minified build installed from Play.
+yearly prices, and one purchase and one restore completed. On build 14
+(minified, installed from Play), the purchase rows above could not have run
+without the product query and the purchase call working, and the server
+recorded them. On 2026-12-04 the plan chooser showed prices for 1 to 5
+athletes, monthly and yearly; a test purchase and Restore completed (row 3a);
+and the device log, cleared before that session, held no
+`ClassNotFoundException`, `NoSuchMethodError` or `NoSuchFieldError`. This is
+recorded on FV-763.
 
 Limits of the stored-row evidence: each Codex report is a snapshot of current
 state, not a log of transitions, and rows were matched to test runs by time.
@@ -176,8 +183,8 @@ Defects found during the matrix:
 | 3 | Notifications pipeline delivers and is accepted | DONE (2026-11-21) |
 | 4 | Keyless Google token exchange works in production | DONE (2026-11-22) |
 | 5 | First verified test purchase recorded and acknowledged | DONE (2026-12-01) |
-| 6 | FV-763 minified-build check | DONE on build 14 (prices, test purchase, Restore, zero missing-class errors in the device log). Emulator only. |
-| 7 | FV-668 matrix: every planned row run | DONE, with the gaps listed in section 1 |
+| 6 | FV-763 minified-build check | DONE on build 14 (2026-12-04: prices shown, test purchase, Restore row 3a, no missing-class errors in the device log; see the paragraph under section 2 and FV-763). Emulator only. |
+| 7 | FV-668 matrix: planned rows run | DONE except rows 19 and 20, and with the per-build gaps listed in section 1 |
 | 8 | Defects from the matrix fixed (FV-792 to FV-796) | DONE; FV-796 unit tests only |
 | 9 | FV-799, second device stale dashboard | KC DECISION made 2026-12-03: follow-up, not a blocker |
 | 10 | Activation runbook written | DONE (draft, this PR) |

@@ -41,8 +41,10 @@ With the flag on, for a build that sends the `(play)` marker:
 
 - `/subscribe`, the dashboard and account settings show the Play purchase and
   manage surfaces instead of the web-browser message.
-- The Android sign-in screen shows "New here? Create a parent account"
-  (`apps/web/app/signin/page.tsx`).
+- On an `android-play` build, the credential form reached through "Sign in"
+  shows "New here? Create a parent account" (`apps/web/app/signin/page.tsx`).
+  The first screen's "I'm a parent" option is shown with the flag off as well,
+  so it is not a sign of activation.
 - The Play server actions accept purchases
   (`apps/web/lib/actions/google-play-subscription.ts`).
 - The notifications webhook reads each message, re-reads Google and writes
@@ -119,10 +121,14 @@ Once the public flag is on, the entitlement read no longer filters on the
 test marker (`getGoogleEntitlementSnapshotForPayer` in
 `apps/web/lib/subscriptions/google.ts`). So:
 
-- A stale allowlist row lets a free Google test purchase grant real access,
-  capacity and seat state for that payer.
-- A test subscription that is still active for an allowlisted payer keeps
-  granting access after activation.
+- The allowlist gates NEW test purchases, with the public flag on or off:
+  `checkPurchaseAdmission` rejects a Google-marked test purchase unless the
+  payer is on the list. A stale row therefore lets that payer buy a free test
+  subscription that grants real access, capacity and seat state.
+- A stored test row that is still active grants access after activation
+  whether or not its payer is still on the allowlist. Removing the allowlist
+  row does not stop that grant. Step 5 below (end the running test
+  subscriptions before the flag goes on) is the step that stops it.
 - The account settings page shows real rows only once the public flag is on
   (`apps/web/app/dashboard/settings/page.tsx`). A tester whose only row is a
   test row would have access with no matching subscription card. This reading
@@ -222,7 +228,7 @@ Run these straight after the redeploy.
 | `/api/health` | 200 |
 | `play-auth-check` workflow from `main` | `http_status=200 result=pass` |
 | GET `/api/webhooks/google-play` | 405 |
-| Signed out, on a billing build: the sign-in screen | Shows "New here? Create a parent account" |
+| Signed out, on a billing build: the credential form after "Sign in" | Shows "New here? Create a parent account" |
 | Signed in as a parent who is not on the allowlist, on a billing build: `/subscribe` | Shows Play plans and prices, not the web-browser message |
 | Same parent on the website or iOS | Unchanged |
 | Production logs, filter `google-play` | No `push rejected` lines, no `Google verification unavailable` lines |
@@ -248,24 +254,37 @@ covered by unit tests only.
 ## 6. Rollback
 
 Remove `GOOGLE_PLAY_CATALOG_ACTIVE` from Vercel Production and redeploy. No
-new build is needed. Every `android-play` build returns to consumption-only
-behaviour and shows "Subscribe to From Victory from a web browser at
-fromvictoryapp.com." (decision record 6.1).
+new build is needed. What happens next depends on the pilot flag, because
+the server gates on either flag.
 
-What the code does once the flag is off:
+**Public flag off and pilot flag off (full rollback).** Every `android-play`
+build returns to consumption-only behaviour and shows "Subscribe to From
+Victory from a web browser at fromvictoryapp.com." (decision record 6.1).
 
 - The Play server actions refuse.
 - The webhook still authenticates each push and answers 200, but reads
   nothing and writes nothing.
 - The reconcile run skips the Google pass and the stall check.
-- If the pilot flag is still on, allowlisted payers keep pilot behaviour
-  (test purchases only).
+
+**Public flag off and pilot flag still on (today's production state).** The
+server is not inert.
+
+- Payers who are not on the allowlist get the consumption-only behaviour
+  above.
+- Allowlisted payers keep pilot behaviour: the Play actions, the webhook and
+  the reconcile Google pass keep running for them, and only Google test
+  purchases count.
+- A real (non-test) Google subscription does not count for anyone in this
+  state, allowlisted or not.
+
+For a full rollback, remove both flags.
 
 **Rollback does not cancel or refund anything at Google.** A family that has
 already bought through Google Play keeps being billed by Google, while the
-server stops counting their Google subscription
-(`getGoogleEntitlementSnapshotForPayer` returns no access unless the payer is
-active under one of the two flags). After the first real purchase, rollback
+server stops counting their Google subscription and they lose access in
+the app (`getGoogleEntitlementSnapshotForPayer` returns no access once the
+public flag is off; with only the pilot flag on it counts test purchases for
+allowlisted payers and nothing else). After the first real purchase, rollback
 needs a plan for those families before the flag comes off. No such plan is
 written: KC decision.
 
@@ -276,8 +295,12 @@ Evidence for rollback:
   settings, and offered no Play purchase.
 - The same check on build 14: NOT VERIFIED.
 - Rollback of the public flag itself: NOT VERIFIED. It has never been on.
-- Whether account deletion still asks Google to cancel a subscription while
-  the flag is off: NOT VERIFIED.
+- Account deletion while the public flag is off, from the code (not run on a
+  device): `deleteAccount` uses `getGoogleCancelableSubscriptionsForPayer`,
+  which returns nothing when the payer is not active under either flag and
+  loads test rows only in pilot mode. So a real Google subscription is NOT
+  sent to Google for cancellation in that state. This is part of the rollback
+  risk above.
 
 ## 7. What must be published together
 
