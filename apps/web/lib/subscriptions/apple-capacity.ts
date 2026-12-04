@@ -27,7 +27,7 @@ import type { Database } from "@/lib/supabase/types";
 import { subscriptionAccessLevel, type SubscriptionStatus } from "./access-level";
 import { getActiveAppleProductId, getActiveAppleProductIdResult } from "./apple";
 import { catalogCapacityMap, isAppleCatalogActive } from "./apple-product-catalog";
-import { googleCapacityForProduct } from "./google-product-catalog";
+import { googleCapacityForProduct, googleCatalogCapacityForProductId } from "./google-product-catalog";
 import { getGoogleEntitlementSnapshotForPayer } from "./google";
 import { hasActiveCompGrant } from "./grants";
 
@@ -241,10 +241,10 @@ export async function getPayerCapacityCeiling(
 
   const googleProductId = await getCapacityGoogleProductId(service, payerId);
   if (googleProductId) {
-    return payerCapacityCeiling({
-      provider: "google",
-      productId: googleProductId,
-    });
+    // FV-794: the snapshot only yields a product id for a payer that is
+    // Google-active (public flag, or pilot + allowlisted + test row), so the
+    // public-flag gate in `googleCapacityForProduct` must not be re-applied.
+    return googleCatalogCapacityForProductId(googleProductId);
   }
 
   return null;

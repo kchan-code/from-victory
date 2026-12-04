@@ -86,6 +86,7 @@ type UpgradeState =
   | "already_owned_restore"
   | "already_owned_other_account"
   | "play_unavailable"
+  | "payment_not_completed"
   | "offline"
   | "error";
 
@@ -95,13 +96,14 @@ function pluralAthletes(count: number): string {
 
 function stateActionLabel(state: Exclude<UpgradeState, "idle">): string {
   if (state === "pending") return "OK";
-  if (state === "offline" || state === "error") return "Try again";
+  if (state === "offline" || state === "error" || state === "payment_not_completed") return "Try again";
   return "OK";
 }
 
 function mapPlayErrorToUpgradeState(error: PlayBillingError): UpgradeState {
   if (error === "already_owned") return "already_owned_restore";
   if (error === "unavailable" || error === "bridge_unavailable") return "play_unavailable";
+  if (error === "payment_not_completed") return "payment_not_completed";
   if (error === "network") return navigator.onLine ? "error" : "offline";
   if (!navigator.onLine) return "offline";
   return "error";
@@ -155,10 +157,21 @@ export function AthleteForm({
   const [state, formAction] = useFormState(createAthlete, initialState);
   const formRef = useRef<HTMLFormElement | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  // Both fields are controlled: React resets a form's uncontrolled inputs
+  // after every form action settles, so the capacity refusal would blank the
+  // name before the post-upgrade requestSubmit() reads it (FV-795).
   const [firstName, setFirstName] = useState("");
+  const [birthdate, setBirthdate] = useState("");
   const [upgradePending, startUpgradeTransition] = useTransition();
   const [upgradeState, setUpgradeState] = useState<UpgradeState>("idle");
   const [upgradePriceLabel, setUpgradePriceLabel] = useState<string | null>(null);
+  // FV-796: the form state at the moment an upgrade was paid for. A later
+  // refusal (a different state object) is then a refusal AFTER the upgrade,
+  // so the pre-purchase offer must not be shown again.
+  const [upgradedAt, setUpgradedAt] = useState<{
+    state: CreateAthleteState;
+  } | null>(null);
+  const refusedAfterUpgrade = upgradedAt !== null && state !== upgradedAt.state;
 
   const fieldError = (name: string) =>
     state && !state.ok && state.field === name ? state.error : undefined;
@@ -284,6 +297,7 @@ export function AthleteForm({
         setUpgradeState("pending");
         return;
       }
+      setUpgradedAt({ state });
       formRef.current?.requestSubmit();
     });
   }
@@ -343,6 +357,7 @@ export function AthleteForm({
         }
 
         if (purchaseRow.productIds.includes(nextProductId)) {
+          setUpgradedAt({ state });
           formRef.current?.requestSubmit();
           return;
         }
@@ -363,6 +378,7 @@ export function AthleteForm({
         name="first_name"
         label="First name"
         type="text"
+        value={firstName}
         onChange={(event) => setFirstName(event.currentTarget.value)}
         autoComplete="off"
         required
@@ -374,6 +390,8 @@ export function AthleteForm({
         name="birthdate"
         label="Birthdate"
         type="date"
+        value={birthdate}
+        onChange={(event) => setBirthdate(event.currentTarget.value)}
         autoComplete="off"
         required
         hint="Athletes must be 13 or older."
@@ -459,7 +477,9 @@ export function AthleteForm({
           </div>
         ) : code === "capacity_reached" ? (
           googleUpgrade ? (
-            googleUpgrade.nextProductId && googleUpgrade.nextBasePlanId ? (
+            googleUpgrade.nextProductId &&
+            googleUpgrade.nextBasePlanId &&
+            !refusedAfterUpgrade ? (
               (() => {
                 const nextCapacity = googleUpgrade.nextCapacity ?? (googleUpgrade.currentCapacity + 1);
                 return (
@@ -520,7 +540,9 @@ export function AthleteForm({
                           ? "Already subscribed"
                           : upgradeState === "play_unavailable"
                             ? "Google Play unavailable"
-                            : upgradeState === "offline"
+                            : upgradeState === "payment_not_completed"
+                              ? "Payment didn't go through"
+                              : upgradeState === "offline"
                               ? "You're offline"
                               : "Something went wrong"}
                     </p>
@@ -533,7 +555,9 @@ export function AthleteForm({
                             ? "This Google Play subscription belongs to another From Victory account. Sign in to that account to use it."
                             : upgradeState === "play_unavailable"
                               ? "Google Play isn't available on this device right now, so you can't subscribe or restore a purchase here."
-                              : upgradeState === "offline"
+                              : upgradeState === "payment_not_completed"
+                                ? "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again."
+                                : upgradeState === "offline"
                                 ? "Connect to the internet to subscribe or restore a purchase."
                                 : "Google Play couldn't complete this. Please try again."}
                     </p>
@@ -584,7 +608,9 @@ export function AthleteForm({
                   Plan limit reached
                 </p>
                 <p className="font-body text-cream/80 text-[15px] leading-relaxed mb-4">
-                  Your plan covers up to 5 athletes, the most available in the app. To change who is covered, remove an athlete on the dashboard, under Your athletes.
+                  {refusedAfterUpgrade
+                    ? "Your plan was updated, but it still doesn't have room for this athlete. To change who is covered, remove an athlete on the dashboard, under Your athletes."
+                    : "A plan in the app covers up to 5 athletes. To change who is covered, remove an athlete on the dashboard, under Your athletes."}
                 </p>
                 <a
                   href="/dashboard"

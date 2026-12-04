@@ -1,7 +1,9 @@
 import AVFoundation
 import Capacitor
 import Foundation
+import MediaPlayer
 import WebKit
+import os
 
 /// App-local playback of the assembled narration WAV. No music-provider access:
 /// the system mixes our narration with whatever the athlete already plays.
@@ -17,6 +19,7 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         CAPPluginMethod(name: "prepare", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "seek", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setVolume", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dispose", returnType: CAPPluginReturnPromise),
@@ -36,6 +39,19 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
     private var failure: String?
     private var ownsAudioSession = false
     private var observers: [NSObjectProtocol] = []
+    // Now Playing carries only the session type; never athlete data.
+    private static let allowedTitles: Set<String> = ["Pregame", "Pre-Practice"]
+    private var nowPlayingTitle = "From Victory"
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
+    // AVAudioPlayer rewinds to zero when it reports a finish, and it reports one
+    // when wired CarPlay is unplugged mid-reading. So the plugin keeps its own
+    // playhead: a clock anchor while playing, a held position otherwise.
+    private var playAnchor: (position: Double, at: TimeInterval)?
+    private var heldPosition: Double = 0
+    private static let logger = os.Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "app",
+        category: "narration"
+    )
 
     public override func load() {
         // A force-quit bypasses deinit. Sweep only this plugin's generated
@@ -54,24 +70,36 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification,
                                             object: nil, queue: .main) { [weak self] notification in
-            guard let value = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  value == AVAudioSession.InterruptionType.began.rawValue else { return }
-            self?.pauseForInterruption()
+            guard let self, let value = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if value == AVAudioSession.InterruptionType.began.rawValue {
+                self.pauseForInterruption("interruptionBegan")
+            } else if value == AVAudioSession.InterruptionType.ended.rawValue {
+                // Report only; resuming stays an explicit athlete tap.
+                self.emitState("interruptionEnded")
+            }
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification,
                                             object: nil, queue: .main) { [weak self] notification in
-            guard let value = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                  value == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
-            self?.pauseForInterruption()
+            guard let self, let value = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
+            if value == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                self.pauseForInterruption("routeChange")
+            } else {
+                // Other route changes (CarPlay handoff, overrides) can stop the
+                // player without an oldDeviceUnavailable reason.
+                self.reconcileSystemPause("routeChange")
+            }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
                                             object: nil, queue: .main) { [weak self] _ in
             guard let self, self.sessionId != nil else { return }
             self.player?.stop()
             self.player = nil
+            self.playAnchor = nil
             self.ownsAudioSession = false
             self.state = "error"
             self.failure = "Audio became unavailable. Start the session again."
+            self.emitState("error")
+            self.disableRemoteControls()
         })
     }
 
@@ -160,7 +188,13 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
                 player.delegate = self
                 player.volume = Float(self.volume)
                 self.player = player
+                self.playAnchor = nil
+                self.heldPosition = 0
                 self.state = "ready"
+                if let title = call.getString("title"), Self.allowedTitles.contains(title) {
+                    self.nowPlayingTitle = title
+                }
+                self.enableRemoteControls()
                 // Do not call prepareToPlay: it can activate the hardware before
                 // the athlete taps Play. Session activation belongs only in play.
                 call.resolve(["duration": player.duration])
@@ -175,22 +209,13 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         DispatchQueue.main.async {
             guard self.matches(call) else { return }
             guard self.state != "ended" else { call.resolve(); return }
-            guard self.failure == nil, let player = self.player else {
+            guard self.failure == nil, self.player != nil else {
                 call.reject("Narration is not ready.")
                 return
             }
-            do {
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-                try session.setActive(true)
-                self.ownsAudioSession = true
-                guard player.play() else { throw CocoaError(.fileReadUnknown) }
-                self.state = "playing"
+            if self.startPlayback("play") {
                 call.resolve()
-            } catch {
-                self.player?.pause()
-                self.state = "paused"
-                self.deactivateAudioSession()
+            } else {
                 call.reject("Narration could not start. Tap Play to try again.")
             }
         }
@@ -199,7 +224,23 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
     @objc func pause(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard self.matches(call) else { return }
-            self.pauseForInterruption()
+            self.pauseForInterruption("pause")
+            call.resolve()
+        }
+    }
+
+    @objc func seek(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.matches(call) else { return }
+            guard let number = call.getValue("position") as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite else {
+                call.reject("Narration position must be a number.")
+                return
+            }
+            guard self.seekPlayback(to: number.doubleValue, reason: "seek") else {
+                call.reject("Narration is not ready.")
+                return
+            }
             call.resolve()
         }
     }
@@ -207,9 +248,9 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
     @objc func getStatus(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard self.matches(call) else { return }
-            let duration = self.player?.duration ?? 0
-            let position = self.state == "ended" ? duration : (self.player?.currentTime ?? 0)
-            var result: [String: Any] = ["position": position, "duration": duration,
+            self.reconcileSystemPause("system")
+            let duration: Double = self.player?.duration ?? 0
+            var result: [String: Any] = ["position": self.currentPosition, "duration": duration,
                                        "state": self.state, "volume": self.volume]
             if let failure = self.failure { result["error"] = failure }
             call.resolve(result)
@@ -250,10 +291,28 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
 
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         DispatchQueue.main.async {
-            guard player === self.player else { return }
+            guard player === self.player, self.state != "ended" else { return }
+            let outcome = NarrationFinish.classify(successfully: flag, position: self.playhead,
+                                                   duration: player.duration)
+            if case .paused(let position) = outcome {
+                // Not the end: the system stopped the player early (wired CarPlay
+                // unplugged). Hold the spot so the athlete's Play tap resumes there.
+                self.playAnchor = nil
+                self.heldPosition = position
+                player.currentTime = position
+                self.state = "paused"
+                self.deactivateAudioSession()
+                Self.logger.info("finish reported at \(position, privacy: .public)s of \(player.duration, privacy: .public)s; holding as a pause")
+                self.emitState("system")
+                return
+            }
+            Self.logger.info("finish reported at \(self.playhead, privacy: .public)s of \(player.duration, privacy: .public)s; \(flag ? "ended" : "failed", privacy: .public)")
+            self.playAnchor = nil
             self.state = flag ? "ended" : "error"
             if !flag { self.failure = "Narration playback failed." }
             self.deactivateAudioSession()
+            self.emitState(flag ? "ended" : "error")
+            self.disableRemoteControls()
         }
     }
 
@@ -272,13 +331,165 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         return true
     }
 
-    private func pauseForInterruption() {
+    private var currentPosition: Double {
+        let duration: Double = player?.duration ?? 0
+        return state == "ended" ? duration : (player?.currentTime ?? 0)
+    }
+
+    /// Where the reading is by the plugin's own clock. Use this, not
+    /// `player.currentTime`, once the system may have stopped the player.
+    private var playhead: Double {
+        guard let anchor = playAnchor else { return heldPosition }
+        let duration: Double = player?.duration ?? 0
+        return min(duration, anchor.position + max(0, ProcessInfo.processInfo.systemUptime - anchor.at))
+    }
+
+    private func pauseForInterruption(_ reason: String) {
         guard state == "playing" else { return }
+        // Take the spot before pausing. A player the system already stopped may
+        // have rewound, so only trust its own time while it is still playing.
+        if let player, player.isPlaying { heldPosition = player.currentTime } else { heldPosition = playhead }
+        playAnchor = nil
         player?.pause()
         state = "paused"
         // Never auto-resume after calls or unplugging headphones. The athlete
         // resumes explicitly, preserving their control and the music app's.
         deactivateAudioSession()
+        emitState(reason)
+    }
+
+    /// The system can stop AVAudioPlayer without a notification we act on.
+    /// Never report "playing" for a player that is not.
+    private func reconcileSystemPause(_ reason: String) {
+        guard state == "playing", let player, !player.isPlaying else { return }
+        pauseForInterruption(reason)
+    }
+
+    @discardableResult
+    private func startPlayback(_ reason: String) -> Bool {
+        guard state != "ended" else { return true }
+        guard failure == nil, let player else { return false }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            ownsAudioSession = true
+            guard player.play() else { throw CocoaError(.fileReadUnknown) }
+            playAnchor = (player.currentTime, ProcessInfo.processInfo.systemUptime)
+            state = "playing"
+            emitState(reason)
+            return true
+        } catch {
+            if playAnchor != nil { heldPosition = playhead }
+            playAnchor = nil
+            player.pause()
+            state = "paused"
+            deactivateAudioSession()
+            emitState("playFailed")
+            return false
+        }
+    }
+
+    /// Clamped. Landing on the end completes the session exactly once, like
+    /// a natural finish, so JS sees a single "ended".
+    private func seekPlayback(to position: Double, reason: String) -> Bool {
+        guard failure == nil, let player, ["ready", "paused", "playing"].contains(state) else { return false }
+        let target = min(max(0, position), player.duration)
+        if target >= player.duration {
+            player.stop()
+            player.currentTime = player.duration
+            Self.logger.info("ended by seek to the end (\(reason, privacy: .public))")
+            playAnchor = nil
+            state = "ended"
+            deactivateAudioSession()
+            emitState("ended")
+            disableRemoteControls()
+            return true
+        }
+        player.currentTime = target
+        if playAnchor != nil {
+            playAnchor = (target, ProcessInfo.processInfo.systemUptime)
+        } else {
+            heldPosition = target
+        }
+        emitState(reason)
+        return true
+    }
+
+    private func emitState(_ reason: String) {
+        guard let sessionId else { return }
+        let duration: Double = player?.duration ?? 0
+        let position = currentPosition
+        notifyListeners("stateChange", data: [
+            "sessionId": sessionId, "playing": state == "playing", "position": position,
+            "duration": duration, "reason": reason, "state": state,
+        ])
+        if ["ready", "paused", "playing"].contains(state), player != nil {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+                MPMediaItemPropertyTitle: nowPlayingTitle,
+                MPMediaItemPropertyArtist: "From Victory",
+                MPMediaItemPropertyPlaybackDuration: NSNumber(value: duration),
+                MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: position),
+                MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: state == "playing" ? 1.0 : 0.0),
+            ]
+        } else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        }
+    }
+
+    /// Lock screen, Control Center, and CarPlay. Every handler goes through the
+    /// same state transitions as the bridge, so JS hears about it via stateChange.
+    private func enableRemoteControls() {
+        disableRemoteControls()
+        let center = MPRemoteCommandCenter.shared()
+        func add(_ command: MPRemoteCommand,
+                 _ handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
+            command.isEnabled = true
+            remoteTargets.append((command, command.addTarget(handler: handler)))
+        }
+        add(center.playCommand) { [weak self] _ in
+            guard let self, self.player != nil, self.state != "ended" else { return .noActionableNowPlayingItem }
+            return self.startPlayback("remotePlay") ? .success : .commandFailed
+        }
+        add(center.pauseCommand) { [weak self] _ in
+            guard let self, self.player != nil else { return .noActionableNowPlayingItem }
+            self.pauseForInterruption("remotePause")
+            return .success
+        }
+        add(center.togglePlayPauseCommand) { [weak self] _ in
+            guard let self, self.player != nil, self.state != "ended" else { return .noActionableNowPlayingItem }
+            self.reconcileSystemPause("system")
+            if self.state == "playing" {
+                self.pauseForInterruption("remotePause")
+                return .success
+            }
+            return self.startPlayback("remotePlay") ? .success : .commandFailed
+        }
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: 15)]
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: 15)]
+        add(center.skipBackwardCommand) { [weak self] event in
+            guard let self, let player = self.player else { return .noActionableNowPlayingItem }
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 15
+            return self.seekPlayback(to: player.currentTime - interval, reason: "remoteSeek") ? .success : .commandFailed
+        }
+        add(center.skipForwardCommand) { [weak self] event in
+            guard let self, let player = self.player else { return .noActionableNowPlayingItem }
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 15
+            return self.seekPlayback(to: player.currentTime + interval, reason: "remoteSeek") ? .success : .commandFailed
+        }
+        add(center.changePlaybackPositionCommand) { [weak self] event in
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            return self.seekPlayback(to: event.positionTime, reason: "remoteSeek") ? .success : .commandFailed
+        }
+    }
+
+    private func disableRemoteControls() {
+        for (command, target) in remoteTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        remoteTargets.removeAll()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     private func deactivateAudioSession() {
@@ -290,6 +501,8 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
     private func fail(_ message: String) {
         player?.stop()
         player = nil
+        playAnchor = nil
+        heldPosition = 0
         try? writer?.close()
         writer = nil
         if let url = fileURL { try? FileManager.default.removeItem(at: url) }
@@ -297,11 +510,15 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         failure = message
         state = "error"
         deactivateAudioSession()
+        emitState("error")
+        disableRemoteControls()
     }
 
     private func cleanUp() {
         player?.stop()
         player = nil
+        playAnchor = nil
+        heldPosition = 0
         try? writer?.close()
         writer = nil
         if let url = fileURL { try? FileManager.default.removeItem(at: url) }
@@ -313,6 +530,8 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
         volume = 1
         failure = nil
         state = "ready"
+        nowPlayingTitle = "From Victory"
+        disableRemoteControls()
         deactivateAudioSession()
     }
 
@@ -338,6 +557,7 @@ public class FVNarrationPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelega
 
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
+        disableRemoteControls()
         player?.stop()
         try? writer?.close()
         if let url = fileURL { try? FileManager.default.removeItem(at: url) }

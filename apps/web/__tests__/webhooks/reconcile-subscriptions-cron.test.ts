@@ -20,7 +20,15 @@ vi.mock("@/lib/subscriptions/apple-lifecycle", () => ({
   reconcileAppleSubscription: (...a: unknown[]) => reconcileAppleMock(...a),
 }));
 
+const getStatusesMock = vi.fn();
+vi.mock("@/lib/subscriptions/apple-server", () => ({
+  getAllSubscriptionStatuses: (...a: unknown[]) => getStatusesMock(...a),
+}));
+
 type Row = Record<string, unknown>;
+// Rows returned by the FV-798 probe read (.limit(1) on apple_subscriptions).
+let probeRows: Row[] = [];
+let probeError: { message: string } | null = null;
 let stripeRows: Row[] = [];
 let appleRows: Row[] = [];
 let updates: Row[] = [];
@@ -96,6 +104,7 @@ function builder(table: string) {
     updates.push(payload);
     return b;
   };
+  b.limit = () => Promise.resolve({ data: probeRows, error: probeError });
   b.maybeSingle = () => Promise.resolve({ data: appleAfter, error: null });
   b.then = (resolve: (v: unknown) => void) => {
     if (table === "apple_subscriptions") {
@@ -123,6 +132,7 @@ import {
   APPLE_EXPIRED_LOOKBACK_MS,
   CLOCK_SKEW_MARGIN_MS,
   STRIPE_BATCH_CAP,
+  probeAppleCredentials,
   reconcileApplePass,
   reconcileStripePass,
   rotateWindow,
@@ -183,6 +193,9 @@ beforeEach(() => {
   appleQueryFilters = [];
   stripeUpdateFilters = [];
   appleAfter = null;
+  probeRows = [];
+  probeError = null;
+  getStatusesMock.mockResolvedValue([]);
   // Default: the customer has no other subscription (no survivor).
   listMock.mockResolvedValue({ data: [] });
   updateResult = [{ parent_id: "p" }];
@@ -413,6 +426,62 @@ describe("bounded work", () => {
     );
     expect(counts).toMatchObject({ checked: 0, deferred: 2 });
     expect(retrieveMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("apple credential probe (FV-798)", () => {
+  it("zero rows checked + Production row: one read-only call, probe ok, no alert", async () => {
+    probeRows = [{ original_transaction_id: "otx-secret" }];
+    const res = await GET(makeReq(OK));
+    const body = await res.json();
+    expect(body.appleProbe).toBe("ok");
+    expect(getStatusesMock).toHaveBeenCalledTimes(1);
+    expect(getStatusesMock).toHaveBeenCalledWith("otx-secret", "Production");
+    expect(reconcileAppleMock).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
+    expect(notifyError).not.toHaveBeenCalled();
+    const logged = JSON.stringify(vi.mocked(console.info).mock.calls);
+    expect(logged).toContain("appleProbe(ok)");
+    expect(logged).not.toContain("otx-secret");
+  });
+
+  it("Apple call fails: probe failed, alert with fixed word, nothing leaked", async () => {
+    probeRows = [{ original_transaction_id: "otx-secret" }];
+    getStatusesMock.mockRejectedValue(new Error("401 bad key otx-secret"));
+    const body = await (await GET(makeReq(OK))).json();
+    expect(body.appleProbe).toBe("failed");
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(notifyError).mock.calls[0]?.[2]).toMatchObject({ appleProbe: "failed" });
+    const logged = JSON.stringify([
+      vi.mocked(console.error).mock.calls,
+      vi.mocked(console.info).mock.calls,
+      vi.mocked(notifyError).mock.calls,
+      body,
+    ]);
+    expect(logged).not.toContain("otx-secret");
+    expect(logged).not.toContain("bad key");
+  });
+
+  it("no Production row: probe none, no Apple call, no alert", async () => {
+    const body = await (await GET(makeReq(OK))).json();
+    expect(body.appleProbe).toBe("none");
+    expect(getStatusesMock).not.toHaveBeenCalled();
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+
+  it("rows were checked: probe skipped, no probe call", async () => {
+    appleRows = [appleRow()];
+    reconcileAppleMock.mockResolvedValue({ ok: true, applied: false });
+    probeRows = [{ original_transaction_id: "otx" }];
+    const body = await (await GET(makeReq(OK))).json();
+    expect(body.appleProbe).toBe("skipped");
+    expect(getStatusesMock).not.toHaveBeenCalled();
+  });
+
+  it("deadline already passed: probe skipped", async () => {
+    probeRows = [{ original_transaction_id: "otx" }];
+    expect(await probeAppleCredentials({ from: (t: string) => builder(t) } as never, Date.now() - 1)).toBe("skipped");
+    expect(getStatusesMock).not.toHaveBeenCalled();
   });
 });
 
