@@ -57,7 +57,7 @@ Bubblewrap / TWA — Capacitor is the Android track.
 | Display name | `From Victory` |
 | Hosted WebView URL | `https://www.fromvictoryapp.com` (`capacitor.config.ts` `server.url`) |
 | Native project | `apps/native` (`@from-victory/native`) |
-| Current `versionCode` / `versionName` | `14` / `1.0.1` in `apps/native/android/app/build.gradle` — Play production has build 10; 11, 12 and 13 are used on the internal testing track (run preflight with `--min-version-code 14`; bump by 1 for every further upload) |
+| Current `versionCode` / `versionName` | `14` / `1.0.1` in `apps/native/android/app/build.gradle` — Play production has build 10; 11, 12, 13 and 14 are used on the internal testing track (for the next new upload, bump to 15 and run preflight with `--min-version-code 15`; bump by 1 for every further upload) |
 | Billing in the APK | **None in a default build.** Stripe on the web product. A build made with `FV_PLAY_BILLING=1` (FV-664, see section 4) carries Google's Play Billing Library; no such build goes beyond the internal testing track until all three gates in the 2026-11-19 update are met (FV-763 passed in full, the FV-668 matrix passed, and KC's approval of the FV-669 release package), and an internal-testing upload needs KC's explicit go-ahead (see the 2026-11-19 update at the top). |
 | Tracking / ads / crash SDKs | **None of ours, and none at all in a default build.** Do not add them to satisfy Play. A `FV_PLAY_BILLING=1` build also carries the billing library's own Google components (datatransport telemetry transport, Play services, firebase-encoders), so do not describe that build as free of telemetry code. |
 | Age floor | 13+. Minors 13–17 are parent-managed. Not a kids app. |

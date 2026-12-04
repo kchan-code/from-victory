@@ -38,7 +38,7 @@ record wins and this file is wrong.
 | G1 approved (step 1 of this runbook) | Product IDs are permanent | Record 5.2, 13 |
 | You know the trial is 7 days, not 14 | So nobody types 14 into the trial offer. `CLAUDE.md` and the code say 7; `docs/stripe-go-live-runbook.md` said 14 until it was corrected under FV-769. | Record 5.2 "Trial" |
 | G7 decided: keyless (KC, 2026-11-21, FV-779) | Decides what you create in step 3 and set in step 5 | Record 13 |
-| The grace-period list read in the console (G4) | The record expects 14 days but could not confirm the list | Record 13, risk 7 |
+| The grace-period list read in the console (G4) | The record expected 14 days but could not confirm the list. **Closed 2026-12-04: KC decided 16 days, as the Console shows.** | Record 13, risk 7 |
 | Owner access to the Play Console developer account | Only the owner can set up payments and invite users | `docs/android-play-release.md` section 1 |
 
 You can start step 2 (merchant account) at any time. It has its own waiting
@@ -676,7 +676,7 @@ runbook.
 | Names | "From Victory" prefix on product names | Step 4a |
 | G2 (scope) | Countries sold in, and non-US prices | Step 4b |
 | Not in record | Any subscription description or benefits text | Step 4a |
-| G4 | The actual grace period option (expected 14 days); what the console shows for account hold | Step 4b |
+| G4 | The actual grace period option (expected 14 days; **decided 16 days on 2026-12-04**); what the console shows for account hold | Step 4b |
 | G6 | Confirm KC owns Play Console and Google Cloud | Step 3a |
 | G7 | Key file or keyless federation. **Decided 2026-11-21: keyless** (FV-779) | Step 3c, step 5 |
 | G7 | One service account or two | Step 3c |
