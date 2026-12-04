@@ -415,6 +415,44 @@ describe("AthleteForm — error codes (FV-586 / FV-570)", () => {
       );
       expect(playBilling.purchase).not.toHaveBeenCalled();
     });
+
+    it("a rate_limited submit inside Restore stops the loop on the pending state", async () => {
+      const googleSubmit = await import("@/lib/actions/google-play-subscription");
+      const playBilling = await import("@/lib/native/play-billing");
+      const requestSubmitSpy = vi
+        .spyOn(HTMLFormElement.prototype, "requestSubmit")
+        .mockImplementation(() => {});
+      vi.mocked(googleSubmit.submitGooglePurchase).mockClear();
+      vi.mocked(playBilling.purchase).mockResolvedValueOnce({
+        status: "error",
+        error: "already_owned",
+      } as any);
+      const owned = (purchaseToken: string, productId: string) => ({
+        purchaseToken,
+        productIds: [productId],
+        purchaseState: "purchased",
+        acknowledged: true,
+        autoRenewing: true,
+        obfuscatedAccountId: "bind_1",
+      });
+      vi.mocked(playBilling.restore).mockResolvedValue({
+        ok: true,
+        purchases: [owned("tok_next_tier", "family.2"), owned("tok_old_tier", "family.1")],
+      } as any);
+      vi.mocked(googleSubmit.submitGooglePurchase).mockResolvedValueOnce({
+        ok: false,
+        error: "rate_limited",
+      } as any);
+      await startUpgrade();
+      await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
+      fireEvent.click(screen.getByText("Restore purchases"));
+      await waitFor(() =>
+        expect(screen.getByTestId("google-upgrade-state-pending")).toBeInTheDocument(),
+      );
+      expect(googleSubmit.submitGooglePurchase).toHaveBeenCalledTimes(1);
+      expect(requestSubmitSpy).not.toHaveBeenCalled();
+      requestSubmitSpy.mockRestore();
+    });
   });
 
   it("after successful Google upgrade, the form is resubmitted to create the athlete", async () => {
