@@ -38,9 +38,10 @@ From Victory parent accounts on the server allowlist).
 - On build 14: purchases on tiers 1, 3, 4 and 5 (monthly), a declined card,
   the 7-day free trial, payment decline through grace to hold, hold recovery,
   early refund with access removed, and a second device.
-- On build 13 (not repeated on 14): a yearly purchase, a user cancel, expiry,
-  an in-app upgrade, and the over-capacity seat selection screen. Restore
-  purchases ran on build 13 and again on build 14 (2026-12-04).
+- A yearly purchase, a user cancel, expiry and an in-app upgrade ran on build
+  13 and again on build 14 (2026-12-04, rows 21 to 24). Restore purchases ran
+  on build 13 and again on build 14 (2026-12-04).
+- On build 13 only: the over-capacity seat selection screen (row 9).
 - Server recording: for four runs (the first pilot purchase, the refund run,
   the hold recovery run and the trial run) the stored row, including the
   acknowledged flag, was reported by Codex from a read-only production check.
@@ -59,8 +60,14 @@ From Victory parent accounts on the server allowlist).
   real-money path, payouts and Google's real refund flow are untested.
 - **No physical Android device has been used.** Emulators only.
 - A Restore tap from a second device or a second install on build 14. Restore was run only on the device and account that made the purchase (2026-12-04, PASS).
-- A yearly purchase on build 14, and any yearly purchase above tier 1.
-- A tier 2 purchase on build 14 (tier 2 was bought on build 13).
+- The over-capacity seat selection screen on build 14. On 2026-12-04 the plan
+  chooser offered 2 to 5 athletes to a parent with two athletes, so a plan
+  smaller than the athlete count could not be bought and the screen was not
+  reached. Row 9 (build 13) is the only device evidence.
+- A yearly purchase on tiers 3, 4 and 5. Yearly ran on tier 1 (build 13) and
+  tier 2 (build 14).
+- A stored-row read for rows 21 to 24. They rest on webhook status and what
+  the app showed.
 - Downgrade. There is no in-app Google downgrade path. Not run.
 - Whether a charge-back removes access early. The one run was inconclusive.
 - Upgrade during a trial, re-subscribing from outside the app, switching
@@ -92,9 +99,9 @@ From Victory parent accounts on the server allowlist).
 | Manifest | `com.android.vending.BILLING` present; no debuggable attribute |
 | User-Agent marker | `FVBuild/14` |
 | Track | Internal testing only, released 2026-12-02 about 23:02 |
-| Full bundle hash | NOT RECORDED — capture before promotion |
+| Full bundle SHA-256 | `9717fe651e6e99c7df38a0e0700f16edc0ca6d0d80b08bf721254a3a582d813f`, computed 2026-12-04 from the local `app-release.aab` (file time 2026-12-02, before the upload). It matches the truncated value above. Not compared with a hash shown by Play Console. |
 | Certificate compared with Play Console after upload | NOT RECORDED — capture before promotion |
-| `mapping.txt` uploaded with the bundle | NOT RECORDED — capture before promotion |
+| `mapping.txt` uploaded with the bundle | NOT RECORDED — capture before promotion. A local copy of `mapping.txt` from the same build output is kept with the bundle. |
 
 `apps/native/android/app/build.gradle` on `main` still says `versionCode 14`.
 Code 14 is used. The next upload needs 15 or higher.
@@ -125,6 +132,10 @@ and the test trial lasts 3 minutes.
 | 16 | Payment decline, hold, recovery | 14 | 2026-12-03 15:17 to 15:30 | PASS | Tier 3 monthly. Hold reached 15:27:58 (webhook 200), access removed. Payment fixed 15:29:07 (webhook 200 at 15:29:09). App unlocked at 15:30:04. Stored row active, acknowledged, test: reported by Codex. |
 | 17 | Second device, same parent | 14 | 2026-12-03 16:53 to 16:56 | PASS, one observation | Bought on device 1. Device 2 showed "You're subscribed through Google Play" on `/subscribe` and unlocked after a restart. The dashboard already open on device 2 stayed stale until the app was restarted: FV-799, not a launch blocker (KC, 2026-12-03). |
 | 18 | 7-day free trial, tier 1 monthly | 14 | 2026-12-04 03:27:25 | PASS | App showed "7-DAY FREE TRIAL". The Play sheet showed a 3-minute test trial. Webhook 200 at 03:27:28. Trial-to-paid webhook 200 at 03:30:33. Stored row active, acknowledged, test: reported by Codex. |
+| 21 | Upgrade 1 to 2 athletes, in app, monthly | 14 | 2026-12-04 15:44:53 | PASS | Adding a second athlete on a 1-athlete plan showed "Confirm this change" with the new price. The Play sheet showed the approving test card and "You will not be charged". Webhooks 200 at 15:44:55 and 15:44:56. The athlete was added. Settings showed 2 athletes, monthly, $8.00 / month. No missing-class errors in the device log. |
+| 22 | User cancel in Google Play | 14 | 2026-12-04 15:46:14 | PASS | Webhook 200 at 15:46:16. Settings showed "Canceled" and "Access ends". |
+| 23 | Expiry after cancel | 14 | 2026-12-04 15:50:46 | PASS | Webhook 200 at 15:50:46. App back to "Choose a plan" at 15:51. |
+| 24 | Tier 2 yearly purchase | 14 | 2026-12-04 15:52:24 | PASS | Play sheet: $78.00 per 30 minutes, approving test card, "You will not be charged". Webhook 200 at 15:52:27. Dashboard unlocked. Settings showed Active, 2 athletes, yearly, $78.00 / year. Canceled in Play at 15:53:30 so it ends after one test period. |
 | 19 | Downgrade | — | — | NOT RUN | No in-app path. |
 | 20 | Upgrade in trial; out-of-app re-subscribe; account switch; cross-provider; deletion with an active Play subscription; binding isolation | — | — | See FV-668 | NOT VERIFIED HERE |
 
@@ -158,8 +169,8 @@ Defects found during the matrix:
 | Item | Recorded state | Current state |
 |---|---|---|
 | Merchant account | Enrollment and the 15% fee program recorded complete 2026-11-19. | NOT VERIFIED by this session |
-| Bank verification | KC reported it verified 2026-11-20. A Console read relayed on 2026-12-02 showed the payout account as primary with no pending warning. No payout has been tested. | NOT VERIFIED by this session. KC-only Console item. |
-| Trader status | Account-level declaration saved (relayed 2026-12-02). App-level declaration published 2026-12-03 about 02:58. An account-level notice with a 2027-02-01 deadline was still showing on 2026-12-02. | NOT VERIFIED by this session. KC-only Console item. |
+| Bank verification | KC reported it verified 2026-11-20. A Console read relayed on 2026-12-02 showed the payout account as primary with no pending warning. Console read 2026-12-04 (this session, read-only): the Payments profile page shows a checking account under "How you get paid"; no warning was visible on the part of the page that was read. No payout has been tested. | SEEN in Console 2026-12-04. Payout untested. |
+| Trader status | Account-level declaration saved (relayed 2026-12-02). App-level declaration published 2026-12-03 about 02:58. An account-level notice with a 2027-02-01 deadline was still showing on 2026-12-02. Console read 2026-12-04 (this session, read-only): the Developer account page shows Trader status "Trader", with the website, contact email and phone, and developer email and phone marked verified; the Console home page shows 0 policy tasks. The notification center was not opened, so whether the 2027-02-01 notice still shows is NOT CHECKED. | SEEN in Console 2026-12-04. |
 | Products | `family.1` to `family.5`, each `monthly` and `yearly`, active, United States only. Prices $5.00 / $49.00, $8.00 / $78.00, $11.00 / $106.99, $14.00 / $135.99, $17.00 / $164.99. KC confirmed the yearly prices 2026-12-02. | As recorded 2026-11-23 |
 | Trial offer | `trial-7d` on both `family.1` base plans only. | As recorded 2026-11-23 |
 | Grace period | Entered as 16 days on all ten base plans at creation (2026-11-23). KC decided 2026-12-02 that Google stays at 14 days, with no Console change. These two records disagree. | NOT VERIFIED. KC decision: 16 or 14. |
@@ -189,12 +200,12 @@ Defects found during the matrix:
 | 9 | FV-799, second device stale dashboard | KC DECISION made 2026-12-03: follow-up, not a blocker |
 | 10 | Activation runbook written | DONE (draft, this PR) |
 | 11 | Rollback tested | NOT DONE for the public flag and for build 14. Pilot flag rollback observed on build 13. |
-| 12 | Build 14 full hash, certificate comparison and mapping file captured | NOT DONE |
+| 12 | Build 14 full hash, certificate comparison and mapping file captured | PARTLY DONE. Full hash recorded (section 1). Certificate comparison and mapping upload NOT DONE. |
 | 13 | A real (non-test) purchase | NOT DONE. KC DECISION whether to make one before or at launch. |
 | 14 | A physical Android device pass | NOT DONE. KC DECISION. |
 | 15 | Legal text PR #684 published with its effective date | NOT DONE. KC DECISION, in the activation step. |
 | 16 | Data safety, content rating and audience declarations describe Google Play purchases | NOT VERIFIED. KC-only. |
-| 17 | Trader status and bank verification | NOT VERIFIED by this session. KC-only. |
+| 17 | Trader status and bank verification | SEEN in Play Console 2026-12-04: Trader status "Trader"; a checking account is the payout method. KC verified both earlier. No payout tested. |
 | 18 | Grace period, 16 or 14 days | KC DECISION |
 | 19 | Pause and resubscribe settings match the decision | NOT DONE |
 | 20 | Hold screen shows only "Choose a plan" | KC DECISION: accept or change before launch |
