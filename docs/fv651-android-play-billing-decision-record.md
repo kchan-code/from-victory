@@ -959,7 +959,7 @@ first child issues runs far past Section 10.
 |---|---|---|
 | G1 | Product, base plan and offer IDs in Section 5.2 | Approved as written: `family.1` to `family.5`, `monthly` / `yearly`, `trial-7d` on the one-athlete tier only |
 | G2 scope | Countries | United States only at launch. No non-US prices. |
-| G4 | Grace period, account hold, pause, resubscribe | As resolved below: grace 14 days (KC confirms against the Console list), hold at Google's default, pause off, resubscribe off |
+| G4 | Grace period, account hold, pause, resubscribe | As resolved below: grace 14 days (KC confirms against the Console list), hold at Google's default, pause off, resubscribe off. **Superseded 2026-12-04 (KC decision): the Google grace period is 16 days, as set in Play Console and matching Apple. The 14-day expectation and the 2026-12-02 note that Google stays at 14 days no longer apply. No Console change.** |
 | G7 | Server credential | Service-account key for launch, held as a server-only secret, least privilege, never logged. Keyless federation is a later follow-up; the code supports only the key today. KC creates the credential. |
 | Names | "From Victory" prefix | No prefix. Names match the Apple product names. |
 
@@ -984,7 +984,7 @@ without rework elsewhere.
 
 | # | Choice | Resolved as | Why |
 |---|---|---|---|
-| G4 | Grace period, account hold, pause | Grace: the Console choice closest to Apple's 16 days without exceeding it (expected 14 days; KC reads the list in C8). Hold: Google's default. Pause: off. Resubscribe: off. | Matches Apple as closely as Google allows. All are Console settings KC can change. |
+| G4 | Grace period, account hold, pause | Grace: the Console choice closest to Apple's 16 days without exceeding it (expected 14 days; KC reads the list in C8). Hold: Google's default. Pause: off. Resubscribe: off. **Superseded 2026-12-04 (KC decision): the Google grace period is 16 days, as set in Play Console and matching Apple. The 14-day expectation and the 2026-12-02 note that Google stays at 14 days no longer apply. No Console change.** | Matches Apple as closely as Google allows. All are Console settings KC can change. |
 | G5 | On account deletion | Cancel the Play subscription (no further renewals, no refund); tell the user plainly. If Google cannot be reached: retry, then complete the deletion anyway, tell the user to cancel in Google Play, and raise an alert. A later charge on a deleted account is also an alert. | Same as Stripe today. Wording goes to KC at C7. |
 | G7 | Server credential | Keyless federation from the hosting platform if it works in testing; otherwise a service-account key held as a server-only secret that is never logged. Either way KC creates it (a new credential needs his approval). | Least standing secret. Code supports both behind one interface. |
 | G8 | How Play reviewers reach the purchase flow | A second reviewer account (a parent account with no real athlete data) with no comp grant, on the license-tester allowlist | The current reviewer account is comped and would never see a purchase screen. |

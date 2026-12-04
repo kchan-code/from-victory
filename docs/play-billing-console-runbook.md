@@ -425,6 +425,8 @@ For each subscription, add two base plans. `CHECK IN CONSOLE`
 5. **Grace period (G4):** choose the option closest to 16 days without going
    over 16. The record expects that to be 14 days but could not confirm the
    list. Write the full list of options and your choice on the worksheet.
+   **Update 2026-12-04 (KC decision): 16 days is the setting. It is what
+   the Console shows and it matches Apple. Do not change it to 14.**
 6. **Account hold (G4):** leave at Google's default. Write the default on the
    worksheet. The record notes an unresolved point here (risk 7): one Google
    page says hold can be disabled, another says grace plus hold must total
