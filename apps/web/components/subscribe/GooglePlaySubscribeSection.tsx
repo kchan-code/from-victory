@@ -363,7 +363,7 @@ export function GooglePlaySubscribeSection({
     const bodyMap: Record<Exclude<PurchaseState, "idle">, string> = {
       pending:
         "Your purchase is waiting on Google Play. Training unlocks when Google Play confirms it. This can take a little while.",
-      cancelled: "You weren't charged. You can subscribe whenever you're ready.",
+      cancelled: "Purchase cancelled. You can subscribe whenever you're ready.",
       already_owned_restore:
         "This Google account already has a From Victory subscription. If that's your purchase, restore it here.",
       already_owned_other_account:
@@ -371,7 +371,7 @@ export function GooglePlaySubscribeSection({
       play_unavailable:
         "Google Play isn't available on this device right now, so you can't subscribe or restore a purchase here.",
       payment_not_completed:
-        "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again.",
+        "The payment didn't go through. Check your payment method in Google Play, then try again. Google Play shows any charges under Payments and subscriptions.",
       offline: "Connect to the internet to subscribe or restore a purchase.",
       error: "Google Play couldn't complete this. Please try again.",
       no_purchases_to_restore: "No purchases to restore on this Google account.",
