@@ -62,6 +62,7 @@ let googleSubsListResult: Result<
     purchase_token: string;
     status: string;
     expires_at: string | null;
+    is_test_purchase?: boolean;
   }>
 >;
 
@@ -409,7 +410,10 @@ describe("getSubscribeEntitlementState", () => {
     expect(result).toEqual({ status: "unknown", provider: null });
   });
 
-  it("flag off: Google rows are ignored and status stays not_entitled when no other provider carries access", async () => {
+  // FV-801 (replaces "flag off: Google rows are ignored"): the cross-provider
+  // subscribe guard sees a REAL Google row with the public flag off, so a
+  // Stripe checkout / Apple purchase is refused for an existing Play subscriber.
+  it("flag off: a REAL Google row still makes the payer entitled (provider google)", async () => {
     googleSubsListResult = {
       data: [
         {
@@ -417,6 +421,25 @@ describe("getSubscribeEntitlementState", () => {
           purchase_token: "tok_google",
           status: "active",
           expires_at: FUTURE_ISO,
+          is_test_purchase: false,
+        },
+      ],
+      error: null,
+    };
+
+    const result = await getSubscribeEntitlementState(PAYER_ID);
+    expect(result).toEqual({ status: "entitled", provider: "google" });
+  });
+
+  it("flag off: a TEST Google row (no pilot / allowlist) leaves status not_entitled", async () => {
+    googleSubsListResult = {
+      data: [
+        {
+          product_id: "family.3",
+          purchase_token: "tok_google",
+          status: "active",
+          expires_at: FUTURE_ISO,
+          is_test_purchase: true,
         },
       ],
       error: null,

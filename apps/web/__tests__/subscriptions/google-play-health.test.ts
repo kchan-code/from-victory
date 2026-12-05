@@ -11,17 +11,32 @@ vi.mock("server-only", () => ({}));
 let rows: Array<Record<string, unknown>>;
 let readError: { code?: string; message: string } | null;
 let createServiceCalls: number;
-let queries: Array<{ in?: [string, unknown[]]; lt?: [string, unknown] }>;
+let queries: Array<{ in?: [string, unknown[]]; lt?: [string, unknown]; or?: string }>;
+let testerIds: string[] | null;
 let alerts: unknown[][];
 let logged: string[];
 
 vi.mock("@/lib/supabase/service", () => ({
   createServiceClient: () => {
     createServiceCalls += 1;
-    const q: { in?: [string, unknown[]]; lt?: [string, unknown] } = {};
+    const q: { in?: [string, unknown[]]; lt?: [string, unknown]; or?: string } = {};
     queries.push(q);
+    let table = "";
     const api = {
-      select: () => api,
+      select: () => {
+        if (table === "google_license_testers") {
+          return Promise.resolve(
+            testerIds === null
+              ? { data: null, error: { code: "XX000" } }
+              : { data: testerIds.map((payer_id) => ({ payer_id })), error: null },
+          );
+        }
+        return api;
+      },
+      or: (f: string) => {
+        q.or = f;
+        return api;
+      },
       in: (c: string, v: unknown[]) => {
         q.in = [c, v];
         return api;
@@ -32,7 +47,7 @@ vi.mock("@/lib/supabase/service", () => ({
       },
       limit: async () => ({ data: readError ? null : rows, error: readError }),
     };
-    return { from: () => api };
+    return { from: (t: string) => { table = t; return api; } };
   },
 }));
 vi.mock("@/lib/monitoring/deliver", () => ({ deliverInBackground: () => {} }));
@@ -90,6 +105,7 @@ describe("checkGooglePipelineStalls", () => {
   beforeEach(() => {
     process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
     rows = [];
+    testerIds = [];
     readError = null;
     createServiceCalls = 0;
     queries = [];
@@ -106,11 +122,42 @@ describe("checkGooglePipelineStalls", () => {
     vi.restoreAllMocks();
   });
 
-  it("is dormant when the flag is off: no database call, no alert", async () => {
+  // FV-801: flags gate NEW purchases only; real rows are watched in every mode.
+  it("flags off: still reads, scoped to REAL rows only (no tester list read)", async () => {
     delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
-    expect(await checkGooglePipelineStalls({ now: () => NOW })).toBeNull();
-    expect(createServiceCalls).toBe(0);
-    expect(alerts).toEqual([]);
+    rows = [{ status: "active", expires_at: hoursAgo(30), last_verified_at: null }];
+    expect(await checkGooglePipelineStalls({ now: () => NOW })).toBe(1);
+    expect(queries.some((q) => q.or === "is_test_purchase.eq.false")).toBe(true);
+  });
+
+  it("pilot only: real rows plus allowlisted payers' test rows", async () => {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    process.env.GOOGLE_PLAY_PILOT_ACTIVE = "1";
+    testerIds = ["11111111-1111-1111-1111-111111111111"];
+    try {
+      await checkGooglePipelineStalls({ now: () => NOW });
+    } finally {
+      delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+    }
+    expect(queries.some((q) => q.or?.startsWith("is_test_purchase.eq.false,and(is_test_purchase.eq.true,payer_id.in.(11111111"))).toBe(true);
+  });
+
+  it("pilot only with an unreadable allowlist: real rows still checked", async () => {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    process.env.GOOGLE_PLAY_PILOT_ACTIVE = "1";
+    testerIds = null;
+    rows = [{ status: "active", expires_at: hoursAgo(30), last_verified_at: null }];
+    try {
+      expect(await checkGooglePipelineStalls({ now: () => NOW })).toBe(1);
+    } finally {
+      delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+    }
+    expect(queries.some((q) => q.or === "is_test_purchase.eq.false")).toBe(true);
+  });
+
+  it("public on: scope filter applies (real rows + allowlisted payers' test rows); empty allowlist = real only", async () => {
+    await checkGooglePipelineStalls({ now: () => NOW });
+    expect(queries.some((q) => q.or === "is_test_purchase.eq.false")).toBe(true);
   });
 
   it("alerts with a COUNT only (no row id, token, payer or product)", async () => {

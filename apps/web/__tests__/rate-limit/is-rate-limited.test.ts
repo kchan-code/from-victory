@@ -71,6 +71,11 @@ describe("RATE_LIMIT_CONFIG", () => {
     }
   });
 
+  it("FV-803: google_play_begin 20/60, google_play_submit 30/60", () => {
+    expect(RATE_LIMIT_CONFIG.google_play_begin).toEqual({ limit: 20, windowMinutes: 60 });
+    expect(RATE_LIMIT_CONFIG.google_play_submit).toEqual({ limit: 30, windowMinutes: 60 });
+  });
+
   // FV-775: prune_rate_limit_events() deletes rows of every action once they
   // are older than 2 hours. A window above 60 minutes would let that prune
   // remove rows the limiter still counts. Raising a window means changing the

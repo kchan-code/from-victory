@@ -61,10 +61,6 @@ import {
   type AppleProbe,
   type PassCounts,
 } from "@/lib/subscriptions/reconcile";
-import {
-  isGooglePlayCatalogActive,
-  isGooglePlayPilotActive,
-} from "@/lib/subscriptions/google-product-catalog";
 
 const FAILED_PASS: PassCounts = {
   checked: 0,
@@ -125,30 +121,30 @@ async function handleCronRequest(req: NextRequest) {
       ? await probeAppleCredentials(service, deadlineMs)
       : "skipped";
 
-  // Google Play (FV-662/663): entirely skipped (no module load, no API call, no
-  // DB access, no alert) unless the server flag is on. Runs after Stripe and
-  // Apple and is fully isolated: nothing it does can change their results.
+  // Google Play (FV-662/663): FV-801 runs in every mode, because verified real
+  // rows must keep being reconciled with the flags off (flags gate new
+  // purchases only). With no eligible rows it makes no Play API call. Runs
+  // after Stripe and Apple and is fully isolated: nothing it does can change
+  // their results.
   let google: PassCounts | undefined;
   let googleStalled: number | null | undefined;
-  // FV-669: with only the pilot flag on, the pass and the stall check are
-  // restricted to allowlisted payers' test rows inside those modules.
-  if (isGooglePlayCatalogActive() || isGooglePlayPilotActive()) {
-    try {
-      const { reconcileGooglePass } = await import("@/lib/subscriptions/google-reconcile");
-      google = await reconcileGooglePass(service, deadlineMs);
-    } catch {
-      console.error("[cron/reconcile-subscriptions] google pass failed");
-      google = FAILED_PASS;
-    }
-    // After the pass, so rows it just re-verified are not reported as stalled.
-    // Alerts for stalls (count only) come from the check itself.
-    try {
-      const { checkGooglePipelineStalls } = await import("@/lib/subscriptions/google-play-health");
-      googleStalled = await checkGooglePipelineStalls();
-    } catch {
-      console.error("[cron/reconcile-subscriptions] google stall check failed");
-      googleStalled = null;
-    }
+  // With the public flag off the pass and the stall check cover real rows plus
+  // allowlisted payers' test rows inside those modules.
+  try {
+    const { reconcileGooglePass } = await import("@/lib/subscriptions/google-reconcile");
+    google = await reconcileGooglePass(service, deadlineMs);
+  } catch {
+    console.error("[cron/reconcile-subscriptions] google pass failed");
+    google = FAILED_PASS;
+  }
+  // After the pass, so rows it just re-verified are not reported as stalled.
+  // Alerts for stalls (count only) come from the check itself.
+  try {
+    const { checkGooglePipelineStalls } = await import("@/lib/subscriptions/google-play-health");
+    googleStalled = await checkGooglePipelineStalls();
+  } catch {
+    console.error("[cron/reconcile-subscriptions] google stall check failed");
+    googleStalled = null;
   }
 
   const dirty = (google ? [stripe, apple, google] : [stripe, apple]).some(

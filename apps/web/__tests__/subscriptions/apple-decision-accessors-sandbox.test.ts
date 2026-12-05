@@ -90,6 +90,13 @@ function makeServiceMock() {
           eq: vi.fn().mockResolvedValue({ data: linksRows, error: linksError }),
         };
       }
+      if (table === "google_subscriptions") {
+        // FV-801: the Google snapshot always reads; this payer has no Google rows.
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }
       throw new Error(`unexpected table in test double: ${table}`);
     }),
   };

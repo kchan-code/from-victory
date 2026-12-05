@@ -159,10 +159,20 @@ describe("payerCapacityCeiling", () => {
 // assertAthleteCapacity — inert with the current empty map
 // ---------------------------------------------------------------------------
 
+// FV-801: the Google snapshot now always reads the payer's rows (real rows count
+// in every mode), so a non-Apple payer's service double must answer that read.
+const noGoogleRowsService = (extra: Record<string, unknown> = {}) =>
+  ({
+    ...extra,
+    from: () => ({
+      select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
+    }),
+  }) as never;
+
 describe("assertAthleteCapacity", () => {
   it("allows the add when the payer has no active Apple subscription (non-Apple payer)", async () => {
     getActiveAppleProductIdMock.mockResolvedValue(null);
-    const result = await assertAthleteCapacity({} as never, PAYER_ID, 10);
+    const result = await assertAthleteCapacity(noGoogleRowsService(), PAYER_ID, 10);
     expect(result).toEqual({ allowed: true });
   });
 
@@ -180,8 +190,8 @@ describe("assertAthleteCapacity", () => {
 
   it("passes the service client and payerId through to getActiveAppleProductId", async () => {
     getActiveAppleProductIdMock.mockResolvedValue(null);
-    const service = { marker: "service" };
-    await assertAthleteCapacity(service as never, PAYER_ID, 0);
+    const service = noGoogleRowsService({ marker: "service" });
+    await assertAthleteCapacity(service, PAYER_ID, 0);
     expect(getActiveAppleProductIdMock).toHaveBeenCalledWith(service, PAYER_ID);
   });
 
@@ -460,7 +470,7 @@ describe("getCapacityAppleProductId (FV-745)", () => {
 // FV-794 — pilot payers get the same Google ceiling as public mode
 // ---------------------------------------------------------------------------
 
-function googleServiceDouble(opts: { allowlisted: boolean; isTestRow: boolean }) {
+function googleServiceDouble(opts: { allowlisted: boolean; isTestRow: boolean; realRow?: boolean }) {
   return {
     from: (table: string) => {
       if (table === "google_license_testers") {
@@ -478,7 +488,7 @@ function googleServiceDouble(opts: { allowlisted: boolean; isTestRow: boolean })
       if (table === "google_subscriptions") {
         // Mirrors the real filter: pilot mode adds .eq("is_test_purchase", true).
         const rows = opts.isTestRow
-          ? [{ product_id: "family.1", status: "active", expires_at: "2099-01-01T00:00:00.000Z" }]
+          ? [{ product_id: "family.1", status: "active", expires_at: "2099-01-01T00:00:00.000Z", is_test_purchase: opts.realRow !== true }]
           : [];
         const result = { data: rows, error: null };
         const q: { eq: () => typeof q; then: (r: (v: typeof result) => void) => void } = {
@@ -511,9 +521,21 @@ describe("assertAthleteCapacity — Google pilot (FV-794)", () => {
     expect(await assertAthleteCapacity(service, PAYER_ID, 3)).toEqual({ allowed: true });
   });
 
-  it("public flag on: capped", async () => {
+  it("public flag on + a test row of a non-allowlisted payer: uncapped, the row does not count (FV-800)", async () => {
     process.env[GOOGLE_CATALOG_FLAG] = "1";
     const service = googleServiceDouble({ allowlisted: false, isTestRow: true });
+    expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBeNull();
+  });
+
+  it("public flag on + a test row of an allowlisted payer: capped (FV-800)", async () => {
+    process.env[GOOGLE_CATALOG_FLAG] = "1";
+    const service = googleServiceDouble({ allowlisted: true, isTestRow: true });
+    expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBe(1);
+  });
+
+  it("public flag on: capped", async () => {
+    process.env[GOOGLE_CATALOG_FLAG] = "1";
+    const service = googleServiceDouble({ allowlisted: false, isTestRow: true, realRow: true });
     expect(await getPayerCapacityCeiling(service, PAYER_ID)).toBe(1);
     expect(await assertAthleteCapacity(service, PAYER_ID, 1)).toEqual({
       allowed: false,

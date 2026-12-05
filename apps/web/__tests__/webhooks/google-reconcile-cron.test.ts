@@ -1,6 +1,7 @@
 /**
  * Google Play pass + stall check inside /api/cron/reconcile-subscriptions
- * (FV-662/663). Flag off: nothing Google runs. Flag on: rows are re-read via
+ * (FV-662/663). FV-801: the pass runs in every mode (real rows are reconciled
+ * with the flags off; no rows -> no Play call). Flag on: rows are re-read via
  * the webhook's path, failures are isolated, the cap holds, and the stall
  * check alerts a count only.
  */
@@ -39,7 +40,7 @@ function builder(table: string) {
   const self = () => b;
   const isGoogle = table === "google_subscriptions";
   if (isGoogle) googleFromCalls++;
-  for (const m of ["select", "not", "order", "range", "lte", "gt", "lt", "eq", "is", "in"]) b[m] = self;
+  for (const m of ["select", "not", "order", "range", "lte", "gt", "lt", "eq", "is", "in", "or"]) b[m] = self;
   b.limit = () => Promise.resolve({ data: stallRows, error: null });
   b.maybeSingle = () => Promise.resolve({ data: googleAfter, error: null });
   b.then = (resolve: (v: unknown) => void) => {
@@ -99,22 +100,45 @@ afterEach(() => {
   else process.env.GOOGLE_PLAY_CATALOG_ACTIVE = ORIG_FLAG;
 });
 
-describe("flag off (inert)", () => {
+// FV-801 (replaces "flag off (inert)"): the Google pass and stall check run with
+// the flags off so a verified REAL row keeps being reconciled. With zero rows no
+// Google (Play) call is made and nothing alerts.
+describe("both flags off (FV-801)", () => {
   for (const value of [undefined, "0", "true", " 1"]) {
-    it(`GOOGLE_PLAY_CATALOG_ACTIVE=${String(value)}: no Google call, no Google DB access, no alert, same shape`, async () => {
+    it(`GOOGLE_PLAY_CATALOG_ACTIVE=${String(value)}: pass runs, scoped to real rows; zero rows -> no Play call, no alert`, async () => {
       if (value === undefined) delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
       else process.env.GOOGLE_PLAY_CATALOG_ACTIVE = value;
-      googleRows = [gRow()];
-      stallRows = [gRow({ expires_at: "2000-01-01T00:00:00.000Z" })];
+      googleRows = [];
+      stallRows = [];
 
       const body = await (await GET(makeReq())).json();
 
-      expect(Object.keys(body).sort()).toEqual(["apple", "appleProbe", "stripe"]);
+      expect(Object.keys(body).sort()).toEqual(["apple", "appleProbe", "google", "googleStalled", "stripe"]);
+      expect(body.google).toMatchObject({ checked: 0, corrected: 0, failed: 0 });
+      expect(body.googleStalled).toBe(0);
       expect(processMock).not.toHaveBeenCalled();
-      expect(googleFromCalls).toBe(0);
       expect(notifyError).not.toHaveBeenCalled();
     });
   }
+
+  it("a due REAL row is re-read through the webhook path with both flags off", async () => {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    googleRows = [gRow()];
+    googleAfter = gRow();
+
+    const body = await (await GET(makeReq())).json();
+
+    expect(body.google).toMatchObject({ checked: 1, failed: 0 });
+    expect(processMock).toHaveBeenCalledTimes(1);
+    expect(processMock.mock.calls[0]?.[0]).toEqual({ kind: "subscription", purchaseToken: "SECRET_TOKEN_1" });
+  });
+
+  it("a stalled REAL row is reported (count only) with both flags off", async () => {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    stallRows = [gRow({ expires_at: "2000-01-01T00:00:00.000Z", last_verified_at: null })];
+    const body = await (await GET(makeReq())).json();
+    expect(body.googleStalled).toBe(1);
+  });
 });
 
 describe("flag on", () => {
@@ -208,7 +232,8 @@ describe("flag on", () => {
 });
 
 // FV-669: pilot flag only. The fake database returns an EMPTY allowlist
-// (every table but google_subscriptions is empty), so nothing is in scope.
+// (every table but google_subscriptions is empty), so no test row is in scope;
+// real rows still are (FV-801).
 describe("pilot flag only (FV-669)", () => {
   const ORIG_PILOT = process.env.GOOGLE_PLAY_PILOT_ACTIVE;
   beforeEach(() => {
@@ -220,9 +245,9 @@ describe("pilot flag only (FV-669)", () => {
     else process.env.GOOGLE_PLAY_PILOT_ACTIVE = ORIG_PILOT;
   });
 
-  it("with no allowlisted payer: the Google pass runs but processes nothing, and nothing alerts", async () => {
-    googleRows = [gRow()];
-    stallRows = [gRow({ expires_at: "2000-01-01T00:00:00.000Z" })];
+  it("with no allowlisted payer: the pass still runs (real rows in scope), nothing fails or alerts", async () => {
+    googleRows = [];
+    stallRows = [];
 
     const body = await (await GET(makeReq())).json();
 
@@ -232,12 +257,11 @@ describe("pilot flag only (FV-669)", () => {
     expect(notifyError).not.toHaveBeenCalled();
   });
 
-  it("pilot flag not exactly \"1\": inert, same shape as today", async () => {
+  it("pilot flag not exactly \"1\": same as both flags off (real rows only, no allowlist read)", async () => {
     process.env.GOOGLE_PLAY_PILOT_ACTIVE = "true";
-    googleRows = [gRow()];
+    googleRows = [];
     const body = await (await GET(makeReq())).json();
-    expect(Object.keys(body).sort()).toEqual(["apple", "appleProbe", "stripe"]);
-    expect(googleFromCalls).toBe(0);
+    expect(body.google).toMatchObject({ checked: 0, failed: 0 });
     expect(processMock).not.toHaveBeenCalled();
   });
 });

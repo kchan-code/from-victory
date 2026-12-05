@@ -93,7 +93,8 @@ function bestOf(a: AccessLevel, b: AccessLevel): AccessLevel {
  *   3. Read the Apple mirror via the centralized `./apple` accessor and
  *      derive a second level.
  *   4. Read the Google mirror via the centralized `./google` accessor
- *      (dormant unless `GOOGLE_PLAY_CATALOG_ACTIVE` is "1") and derive a
+ *      (FV-801: verified real rows count in every flag mode; test rows only
+ *      for approved testers) and derive a
  *      third level.
  *      Return the BEST of the Stripe, Apple, and Google levels (record
  *      Section 4.1 / FV-651 Section 7.5: "return the best level across
@@ -160,8 +161,8 @@ export async function getParentAccessLevel(
   const appleLevel = await getAppleAccessLevelForPayer(service, parentId);
 
   // Step 4: Google mirror path (FV-663 / FV-651 §7.5). The Google accessor
-  // is dormant unless GOOGLE_PLAY_CATALOG_ACTIVE is "1" and is fail-closed
-  // on read errors.
+  // counts verified real rows in every flag mode (FV-801), test rows only
+  // for approved testers, and is fail-closed on read errors.
   const googleLevel = await getGoogleAccessLevelForPayer(service, parentId);
 
   return bestOf(bestOf(stripeLevel, appleLevel), googleLevel);
@@ -289,8 +290,8 @@ export const OPEN_ENDED_GRANT_OFFLINE_DAYS = 30;
  *   - Apple: the active row's `expires_at` / grace end via the centralized
  *     accessor in ./apple (no skew added).
  *   - Google: the latest `expires_at` among active/grace/canceled rows via
- *     the centralized accessor in ./google (dormant unless
- *     GOOGLE_PLAY_CATALOG_ACTIVE is "1").
+ *     the centralized accessor in ./google (FV-801: real rows
+ *     count in every flag mode; test rows only for approved testers).
  *
  * Returns null when no entitling source has an end still in the future — the
  * caller then gives NO offline window (online-only), never an unbounded one.

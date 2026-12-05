@@ -48,6 +48,10 @@ export const RATE_LIMIT_ACTIONS = [
   // FV-334: throttle on the public /contact form (keyed on request IP).
   // The DB CHECK is extended in 20261118120000.
   "contact_form",
+  // FV-803: per-payer throttle on the two Google Play purchase server actions
+  // (keyed on the signed-in payer id). The DB CHECK is extended in 20261204120000.
+  "google_play_begin",
+  "google_play_submit",
 ] as const;
 
 export type RateLimitAction = (typeof RATE_LIMIT_ACTIONS)[number];
@@ -202,6 +206,17 @@ export const RATE_LIMIT_CONFIG: Record<RateLimitAction, RateLimitConfig> = {
    * like every other caller (a lost message is worse than a missed throttle).
    */
   contact_form: { limit: 6, windowMinutes: 60 },
+
+  /**
+   * google_play_begin / google_play_submit (FV-803): keyed on the signed-in
+   * payer id (resolved from the session, never client input). One purchase =
+   * 1 begin + 1 submit; Restore submits one per non-pending purchase. Each
+   * submit can cost up to 2 Google Play reads plus 3 acknowledge attempts, so
+   * unthrottled it is an API-quota amplifier. Limits sit well above a real
+   * purchase or a multi-purchase Restore. Fails open like every other caller.
+   */
+  google_play_begin: { limit: 20, windowMinutes: 60 },
+  google_play_submit: { limit: 30, windowMinutes: 60 },
 };
 
 // ---------------------------------------------------------------------------

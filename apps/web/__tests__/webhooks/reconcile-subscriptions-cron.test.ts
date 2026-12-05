@@ -73,7 +73,9 @@ function builder(table: string) {
   let appleFilters: AppleFilter[] = [];
   const b: Record<string, unknown> = {};
   const self = () => b;
-  for (const m of ["select", "not", "order", "range"]) b[m] = self;
+  // FV-801: the Google pass/stall check now run in every mode; this file is
+  // about Stripe/Apple, so google_subscriptions is always empty here.
+  for (const m of ["select", "not", "order", "range", "or"]) b[m] = self;
   b.lte = (col: string, val: unknown) => {
     if (table === "apple_subscriptions")
       appleFilters.push(["lte", col, val] as AppleFilter);
@@ -104,9 +106,16 @@ function builder(table: string) {
     updates.push(payload);
     return b;
   };
-  b.limit = () => Promise.resolve({ data: probeRows, error: probeError });
+  b.limit = () =>
+    table === "google_subscriptions"
+      ? Promise.resolve({ data: [], error: null })
+      : Promise.resolve({ data: probeRows, error: probeError });
   b.maybeSingle = () => Promise.resolve({ data: appleAfter, error: null });
   b.then = (resolve: (v: unknown) => void) => {
+    if (table === "google_subscriptions") {
+      resolve({ data: [], error: null });
+      return;
+    }
     if (table === "apple_subscriptions") {
       appleQueryFilters.push([...appleFilters]);
     }

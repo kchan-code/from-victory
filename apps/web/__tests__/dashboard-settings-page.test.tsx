@@ -57,6 +57,7 @@ const {
   shellCapabilityMock,
   getUserMock,
   maybeSingleMock,
+  googleFilterMock,
   googleRowsMock,
   subscribeEntitlementStateMock,
   googleSnapshotMock,
@@ -69,6 +70,7 @@ const {
   shellCapabilityMock: vi.fn(() => null as "legacy-native" | "ios-iap" | "android-play" | null),
   getUserMock: vi.fn(async () => ({ data: { user: { email: "kim@example.com" } } })),
   maybeSingleMock: vi.fn(),
+  googleFilterMock: vi.fn(async (_service: unknown, _payerId: string, rows: unknown[]) => rows),
   googleRowsMock: vi.fn(
     async (): Promise<{ data: Array<Record<string, unknown>>; error: { message: string } | null }> => ({
       data: [],
@@ -81,12 +83,20 @@ const {
       provider: "google" | "stripe" | "apple" | "comp" | null;
     }> => ({ status: "not_entitled", provider: null }),
   ),
-  googleSnapshotMock: vi.fn(async () => ({
-    level: "full",
-    latestEnd: null,
-    activeProductId: "family.1",
-    readError: false,
-  })),
+  googleSnapshotMock: vi.fn(
+    async (): Promise<{
+      level: string;
+      latestEnd: null;
+      activeProductId: string;
+      readError: boolean;
+      testRowsAllowlisted?: boolean;
+    }> => ({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+    }),
+  ),
   // FV-578/FV-580 — the centralized `apple_subscriptions` accessor. Defaults
   // to "no active Apple entitlement, read succeeded"; individual tests
   // override per case, including the FV-580 `readError: true` case.
@@ -111,6 +121,7 @@ vi.mock("@/lib/subscriptions/subscribe-guard", () => ({
 }));
 vi.mock("@/lib/subscriptions/google", () => ({
   getGoogleEntitlementSnapshotForPayer: googleSnapshotMock,
+  filterGoogleRowsForEntitlement: googleFilterMock,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -136,9 +147,7 @@ vi.mock("@/lib/supabase/service", () => ({
       if (table === "google_subscriptions") {
         return {
           select: () => ({
-            eq: () => ({
-              eq: googleRowsMock,
-            }),
+            eq: googleRowsMock,
           }),
         };
       }
@@ -970,5 +979,124 @@ describe("/dashboard/settings — android-play Google Play gating and trial wind
     expect(stub).toHaveAttribute("data-trial", "false");
     expect(stub).toHaveAttribute("data-status-label", "Active");
     expect(stub).toHaveAttribute("data-canceled", "false");
+  });
+});
+
+describe("/dashboard/settings — Google row scope (FV-800)", () => {
+  const testRow = {
+    product_id: "family.1",
+    base_plan_id: "yearly",
+    offer_id: null,
+    status: "active",
+    expires_at: "2099-01-01T00:00:00.000Z",
+    acknowledged: true,
+    auto_renewing: true,
+    created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    is_test_purchase: true,
+  };
+
+  function arrange() {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue({ status: "entitled", provider: "google" });
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({ data: [testRow], error: null });
+  }
+
+  it("a test row kept by the shared filter (allowlisted payer, public flag on) is the row shown", async () => {
+    arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: true,
+    });
+    await renderPage();
+    expect(googleFilterMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "parent-1",
+      [testRow],
+      true,
+    );
+    expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "manage");
+  });
+
+  it("passes the snapshot's allowlist answer (false) to the shared filter, never a second lookup", async () => {
+    arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: false,
+    });
+    await renderPage();
+    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow], false);
+  });
+
+  it("a row dropped by the shared filter is not shown (status unavailable, never a stale row)", async () => {
+    arrange();
+    googleFilterMock.mockResolvedValueOnce([]);
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+    expect(screen.getByTestId("subscription-status-unavailable")).toBeInTheDocument();
+  });
+});
+
+// FV-801: the Google section follows a verified REAL row, not the billing flags.
+describe("/dashboard/settings — Google section with flags off (FV-801)", () => {
+  const realRow = {
+    product_id: "family.1",
+    base_plan_id: "yearly",
+    offer_id: null,
+    status: "active",
+    expires_at: "2099-01-01T00:00:00.000Z",
+    acknowledged: true,
+    auto_renewing: true,
+    created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    is_test_purchase: false,
+  };
+
+  function arrange(rows: Array<Record<string, unknown>>, state: Parameters<typeof subscribeEntitlementStateMock.mockResolvedValue>[0]) {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
+    shellCapabilityMock.mockReturnValue("android-play");
+    subscribeEntitlementStateMock.mockResolvedValue(state);
+    maybeSingleMock.mockResolvedValue({ data: null, error: null });
+    googleRowsMock.mockResolvedValue({ data: rows, error: null });
+  }
+
+  it("a REAL row + public flag off + pilot off: the manage section is shown", async () => {
+    arrange([realRow], { status: "entitled", provider: "google" });
+    await renderPage();
+    expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "manage");
+  });
+
+  it("a REAL row that no longer entitles (not_entitled) shows NO purchase UI with flags off", async () => {
+    arrange([{ ...realRow, status: "expired", expires_at: "2020-01-01T00:00:00.000Z" }], {
+      status: "not_entitled",
+      provider: null,
+    });
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("only a TEST row + flags off: no Google section (legacy-native rendering)", async () => {
+    arrange([{ ...realRow, is_test_purchase: true }], { status: "entitled", provider: "google" });
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("no rows + flags off: no Google section", async () => {
+    arrange([], { status: "not_entitled", provider: null });
+    await renderPage();
+    expect(screen.queryByTestId("google-play-section-stub")).not.toBeInTheDocument();
+  });
+
+  it("REAL row but entitlement carried by Stripe + flags off: entitled-elsewhere, never a purchase surface", async () => {
+    arrange([realRow], { status: "entitled", provider: "stripe" });
+    await renderPage();
+    expect(screen.getByTestId("google-play-section-stub")).toHaveAttribute("data-mode", "entitled_elsewhere");
   });
 });

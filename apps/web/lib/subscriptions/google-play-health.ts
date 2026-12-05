@@ -9,7 +9,7 @@
  * id, token, payer id or product.
  *
  * STATUS: wired into the daily /api/cron/reconcile-subscriptions route, which
- * calls it only when `isGooglePlayCatalogActive()` and after the Google
+ * calls it in every mode (FV-801: real rows are watched with the flags off) after the Google
  * reconcile pass. The 24h threshold matches the daily cadence, so no separate
  * cron entry is needed.
  */
@@ -19,11 +19,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { deliverInBackground } from "@/lib/monitoring/deliver";
 import { notifyError } from "@/lib/monitoring/notify";
 import type { GoogleSubscriptionStatus } from "@/lib/subscriptions/google-access-level";
-import {
-  isGooglePlayCatalogActive,
-  isGooglePlayPilotActive,
-} from "@/lib/subscriptions/google-product-catalog";
-import { listAllowlistedPayerIds } from "@/lib/subscriptions/google-play-pilot";
+import { realOrAllowlistedTestFilter } from "@/lib/subscriptions/google-play-pilot";
 
 /** Hours past expiry (with no fresh verification) before a row counts as stalled. */
 export const GOOGLE_STALL_THRESHOLD_HOURS = 24;
@@ -72,33 +68,25 @@ export interface StallCheckDeps {
 
 /**
  * Counts stalled rows and alerts (count only) when there are any. Returns the
- * count, or null when dormant or the read failed (the failure is alerted
- * without detail). Makes no database call while dormant.
+ * count, or null when the read failed (the failure is alerted
+ * without detail).
  */
 export async function checkGooglePipelineStalls(deps: StallCheckDeps = {}): Promise<number | null> {
-  const globalActive = isGooglePlayCatalogActive();
-  if (!globalActive && !isGooglePlayPilotActive()) return null;
-
   const now = (deps.now ?? (() => new Date()))();
   const hours = deps.thresholdHours ?? GOOGLE_STALL_THRESHOLD_HOURS;
   const cutoffIso = new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString();
 
   const service = createServiceClient();
-  // FV-669 pilot mode: no payer is in scope here, so only allowlisted payers'
-  // test rows are checked. An unreadable or empty allowlist checks nothing.
-  let pilotPayerIds: string[] | null = null;
-  if (!globalActive) {
-    pilotPayerIds = await listAllowlistedPayerIds(service);
-    if (pilotPayerIds === null) return null;
-    if (pilotPayerIds.length === 0) return 0;
-  }
+  // FV-801: real rows are always checked; test rows only for allowlisted
+  // payers (public or pilot flag on). An unreadable allowlist drops test rows only.
+  const scopeFilter = (await realOrAllowlistedTestFilter(service)).filter;
 
   let query = service
     .from("google_subscriptions")
     .select("status, expires_at, last_verified_at")
     .in("status", [...GOOGLE_STALL_WATCHED_STATUSES])
     .lt("expires_at", cutoffIso);
-  if (pilotPayerIds) query = query.in("payer_id", pilotPayerIds).eq("is_test_purchase", true);
+  if (scopeFilter) query = query.or(scopeFilter);
   const { data, error } = await query.limit(1000);
   if (error) {
     console.error(`[google-play-health] stall check read failed (${error.code ?? "unknown"}).`);

@@ -246,6 +246,8 @@ export function AthleteForm({
       }
       const begin = await beginGooglePlayPurchase();
       if (!begin.ok) {
+        // FV-802: `already_subscribed` uses the generic error (the existing
+        // "Already subscribed" copy is worded for Google ownership).
         setUpgradeState("error");
         return;
       }
@@ -284,6 +286,11 @@ export function AthleteForm({
         }
         if (submitted.error === "verification_unavailable") {
           setUpgradeState("play_unavailable");
+          return;
+        }
+        // FV-803: throttled after Google took the payment: waiting state.
+        if (submitted.error === "rate_limited") {
+          setUpgradeState("pending");
           return;
         }
         if (!navigator.onLine) {
@@ -341,6 +348,11 @@ export function AthleteForm({
           }
           if (submitted.error === "verification_unavailable") {
             setUpgradeState("play_unavailable");
+            return;
+          }
+          // FV-803: throttled after Google took the payment: waiting state.
+          if (submitted.error === "rate_limited") {
+            setUpgradeState("pending");
             return;
           }
           if (!navigator.onLine) {
@@ -556,7 +568,7 @@ export function AthleteForm({
                             : upgradeState === "play_unavailable"
                               ? "Google Play isn't available on this device right now, so you can't subscribe or restore a purchase here."
                               : upgradeState === "payment_not_completed"
-                                ? "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again."
+                                ? "The payment didn't go through. Check your payment method in Google Play, then try again. Google Play shows any charges under Payments and subscriptions."
                                 : upgradeState === "offline"
                                 ? "Connect to the internet to subscribe or restore a purchase."
                                 : "Google Play couldn't complete this. Please try again."}

@@ -15,7 +15,8 @@
  *
  * Pilot mode is narrower than the global flag: purchases are admitted only if
  * Google marks them as test purchases (see `checkPurchaseAdmission`), and
- * entitlement reads count only test rows (see `subscriptions/google.ts`).
+ * a test row counts toward entitlement only for an allowlisted payer. A
+ * verified real row counts in every mode (FV-801; see `subscriptions/google.ts`).
  *
  * This module is deliberately light (no Google API / auth imports) so pages
  * and actions can import it without pulling in the purchase pipeline.
@@ -75,8 +76,8 @@ export async function isGooglePlayActiveForPayer(
 }
 
 /**
- * Allowlisted payer ids, for the pilot-mode cron/health passes. Returns null on
- * a lookup error (callers treat null as "do nothing").
+ * Allowlisted payer ids, for the cron/health passes. Returns null on a lookup
+ * error (callers then leave out test rows and still handle real rows).
  */
 export async function listAllowlistedPayerIds(service: ServiceClient): Promise<string[] | null> {
   try {
@@ -90,4 +91,28 @@ export async function listAllowlistedPayerIds(service: ServiceClient): Promise<s
     console.warn("[google-play-pilot] allowlist list failed.");
     return null;
   }
+}
+
+/**
+ * FV-801: PostgREST `or` filter for the cron/health passes: every
+ * REAL row, plus TEST rows of allowlisted payers. The allowlist applies
+ * whenever the public OR the pilot flag is on (the same rule as
+ * `scopeGoogleRows`); with both off test rows are never included. An
+ * unreadable allowlist drops test rows (`allowlistFailed`) but never real rows.
+ * Payer ids are database uuids, so they are safe to inline.
+ */
+export async function realOrAllowlistedTestFilter(
+  service: ServiceClient,
+): Promise<{ filter: string; allowlistFailed: boolean }> {
+  const real = "is_test_purchase.eq.false";
+  if (!isGooglePlayCatalogActive() && !isGooglePlayPilotActive()) {
+    return { filter: real, allowlistFailed: false };
+  }
+  const ids = await listAllowlistedPayerIds(service);
+  if (ids === null) return { filter: real, allowlistFailed: true };
+  if (ids.length === 0) return { filter: real, allowlistFailed: false };
+  return {
+    filter: `${real},and(is_test_purchase.eq.true,payer_id.in.(${ids.join(",")}))`,
+    allowlistFailed: false,
+  };
 }
