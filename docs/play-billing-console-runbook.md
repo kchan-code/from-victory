@@ -338,6 +338,14 @@ grant: the push identity then holds no Play permission at all.
    shows the read failing with a permission error, adding "View financial
    data" is a wider permission and needs your decision then. Do not add it in
    advance.
+   **Follow-up note (2026-12-04, FV-804).** The live app-level grant, read in
+   Play Console on 2026-12-04, is four permissions: View app information,
+   View app quality information, View financial data, and Manage orders and
+   subscriptions. So steps 3 and 4 above describe the plan, not what is
+   granted. Test purchases verified end to end with this grant (FV-668 and
+   the 2026-12-05 pilot purchase). Nobody has tested whether the read still
+   works with "View financial data" removed, so do not remove it before
+   launch. Narrowing the grant is a separate decision for KC.
 6. The push identity gets no Play Console access. Do not invite it.
 7. New Play Console permissions for a service account can take time to start
    working. A failure in the first hours is not proof the setup is wrong.
@@ -637,6 +645,15 @@ the Play API identity with "Manage orders and subscriptions" on the From
 Victory app, and Cloud console shows the Android Publisher API enabled in
 the same project the service account belongs to. The real proof is the first
 verified test purchase in FV-668.
+
+**Follow-up note (2026-12-04, FV-804).** There is now a check that needs no
+new purchase. The manual `play-auth-check` workflow has a second step, "Play
+API read", that asks the server to read the newest stored purchase from
+Google Play once and prints only an HTTP status and one result word:
+`read_ok`, `no_row`, `not_found`, `permission_denied`, `unavailable` or
+`unparseable`. `permission_denied` means Google refused the service account,
+which is the case the sign-in check cannot see. While public billing is off
+it reads test purchases only.
 
 ### 6d. Products
 
