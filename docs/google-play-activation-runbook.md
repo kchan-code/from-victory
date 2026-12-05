@@ -255,8 +255,38 @@ covered by unit tests only.
 
 ## 6. Rollback
 
-Remove `GOOGLE_PLAY_CATALOG_ACTIVE` from Vercel Production and redeploy. No
-new build is needed. The flags gate new purchases and the purchase screens
+Three steps, in this order. All three are needed (FV-811).
+
+1. Remove `GOOGLE_PLAY_CATALOG_ACTIVE` from Vercel Production.
+2. Redeploy production and wait for it to finish (about three minutes).
+3. Set the Skew Protection threshold to that new deployment. In Vercel:
+   Deployments, the new production deployment, the menu next to **Visit**,
+   **Skew Protection Threshold**, **Set**.
+
+No new build is needed.
+
+**Why step 3.** The project keeps an open app or browser tab on the
+deployment it loaded from for up to 12 hours (Vercel Skew Protection,
+FV-731). An older deployment still has the flag value it was built with.
+Without step 3, an app that is already open can keep starting Google
+purchases for up to 12 hours after the flag is off. Observed 2026-12-05 with
+the pilot flag: with steps 1 and 2 only, an open app still opened the Play
+purchase sheet; after step 3 the same open app was refused. New app launches
+get the off state after step 2.
+
+What step 3 does to everyone else: any open web, iOS or Android session on
+an older deployment has its next in-app request answered by the new
+deployment. The page may reload once, and a form being submitted at that
+moment can be lost. A refused purchase in a stale app shows the generic
+"Something went wrong" message until the app reloads.
+
+Limits of the 2026-12-05 test: test purchases only, one device, the pilot
+flag and not the public flag. Vercel does not document how to clear a
+threshold; it only affects deployments created before it, and those leave
+the 12-hour window by themselves.
+
+The switch is not instant. Until step 3 is done, treat purchases as still
+possible. The flags gate new purchases and the purchase screens
 only. Since FV-800 and FV-801 (PRs #720 and #721, merged and deployed
 2026-12-04), a stored real subscription keeps counting in every flag state;
 what the flags change is who can start a purchase and whose test purchases
