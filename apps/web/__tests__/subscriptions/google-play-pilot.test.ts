@@ -292,6 +292,19 @@ describe("FV-801 matrix: entitlement snapshot", () => {
     expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).readError).toBe(true);
   });
 
+  // FV-802: the pilot tester's usual state. An expired test row with a
+  // readable allowlist is blocked but NOT a read error, so the duplicate-
+  // purchase guard reads "not entitled" and a new purchase can begin.
+  it.each(["pilot only", "public on"] as const)("%s + only an EXPIRED test row + allowlisted: blocked, not a read error", async (mode) => {
+    setMode(mode);
+    testers.add(PAYER);
+    subRows = [activeRow({ purchase_token: "t", status: "expired", expires_at: "2020-01-01T00:00:00.000Z" })];
+    expect(await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).toMatchObject({
+      level: "blocked",
+      readError: false,
+    });
+  });
+
   it("both off + TEST row: no allowlist read, so never a read error", async () => {
     setMode("both off");
     testerError = true;
