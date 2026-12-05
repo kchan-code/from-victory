@@ -66,3 +66,33 @@ jobs:
             *)   echo "::error::Unexpected status." ;;
           esac
           exit 1
+
+      # FV-804: one real Play API read, to prove the Play permission as well as
+      # the token exchange. The route picks the stored purchase itself and
+      # makes one read-only subscriptionsv2.get. Only the HTTP status and the
+      # fixed `result` word are printed; the body is never echoed.
+      - name: Play API read
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          CHECK_URL: https://www.fromvictoryapp.com/api/internal/play-read-check
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "::error::CRON_SECRET is not set in the GitHub production environment."
+            exit 1
+          fi
+          body_file="$(mktemp)"
+          trap 'rm -f "${body_file}"' EXIT
+          status="$(printf 'header = "Authorization: Bearer %s"\n' "${CRON_SECRET}" \
+            | curl --silent --show-error --max-time 60 --proto '=https' \
+                --config - --request POST \
+                --output "${body_file}" --write-out '%{http_code}' \
+                "${CHECK_URL}")"
+          echo "http_status=${status}"
+          result="$(sed -n 's/.*"result":"\([a-z_]*\)".*/\1/p' "${body_file}" | head -n 1)"
+          echo "result=${result:-none}"
+          if [ "${status}" = "200" ] && [ "${result}" = "read_ok" ]; then
+            exit 0
+          fi
+          echo "::error::Play API read did not return read_ok."
+          exit 1
