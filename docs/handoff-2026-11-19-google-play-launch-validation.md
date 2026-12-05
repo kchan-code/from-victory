@@ -242,3 +242,36 @@ Blockers that are not decisions: bank verification (pending, 1-2 days from 2026-
 ## Next-session prompt (paste as the first message)
 
 > You are the single coordinator for Google Play billing launch validation on From Victory. Read `docs/handoff-2026-11-19-google-play-launch-validation.md` in the worktree `<local-path>` first and follow its limits. Create a fresh worktree from `origin/main` for any edits (`git worktree add <worktree> origin/main`); do not reuse the contact or Android worktrees. First actions, in order: (1) confirm `origin/main` contains `663d4f19` and that `/api/health` is 200; (2) review the four drafts in `docs/drafts-2026-11-19/` of that worktree against the handoff's work items 5-7 and list the open choices for KC; (3) build per `docs/android-play-release.md` with `FV_PLAY_BILLING=1`, then run FV-763 and the FV-668 matrix on an emulator, stating which rows are blocked and why. The catalog and env audit is already recorded in the handoff; do not repeat it. Billing flag stays OFF; internal testing track only; no production release. Report a compact ledger of verified evidence and blockers, and ask KC one decision at a time. Codex owns Play Console and Cloudflare console work; do not duplicate it. Use Cursor for secondary reviews.
+
+## Status as of 2026-12-05 (supersedes anything above that conflicts)
+
+Public Google Play billing is OFF. No release has been promoted beyond internal testing. Both remain KC's decision.
+
+Merged and deployed to production since the sections above were written:
+
+| Issue | PR | What it does | How it was checked |
+|---|---|---|---|
+| FV-800 | #720 | Test subscriptions count only for allowlisted parents, in every flag mode | Unit tests; pilot purchases on build 14 |
+| FV-801 | #721 | Real Google subscriptions keep working when the public flag is off; account deletion asks Google to cancel | Unit tests only. No real Google subscription exists yet |
+| FV-809 | #722 | Test-only fix for a flaky Restore test | CI |
+| FV-803 | #723 | Per-parent limit: 20 purchase starts and 30 submits per 60 minutes. One migration, applied to production 2026-12-05 | Unit tests; a test purchase and Restore on build 14 after the deploy. The limit itself was not reached on a device |
+| FV-804 | #724 | Manual check that the server can read a purchase from Google Play | Run on production 2026-12-05: HTTP 200, `read_ok`, on a test purchase |
+| FV-802 | #725 | A parent already covered by Stripe, Apple or a comp cannot start a Google purchase | Unit tests only. Not tried on a device |
+| FV-807 | #726 | Cancel and decline messages no longer say "you weren't charged" | Unit tests only. Not seen on a device |
+
+Correction to an earlier note: every merge to `main` is deployed to production by the migration workflow's deploy step. The "ignored build" status on the commit is only the git-triggered build being skipped.
+
+Not verified:
+
+- Rollback (flags off) on build 14. Observed for the pilot flag on build 13 only.
+- The daily subscription check on the new code. First run after these merges is 2026-12-05 04:30 UTC.
+- The FV-788 Apple check, due after 2026-12-12 04:30 UTC.
+- The allowlist was last verified 2026-12-04 and not re-read since.
+
+Still held, by design:
+
+- PR #684 (legal text for Google Play). It must be published at the same time public billing is turned on, with an effective date and KC's sign-off. It is reviewed and mergeable at its current head.
+
+Open, not launch blockers: FV-806 (alert reservations, proposal only), FV-808, FV-810 (a dedicated message for the already-subscribed refusal; KC picks the wording).
+
+The current release checklist is `docs/fv669-google-play-release-package.md` and the activation steps are `docs/google-play-activation-runbook.md` (PR #719).
