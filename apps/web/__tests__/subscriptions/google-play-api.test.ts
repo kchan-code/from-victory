@@ -299,6 +299,16 @@ describe("getSubscriptionPurchaseV2", () => {
     expect(auth).toEqual({ ok: false, reason: "unavailable" });
   });
 
+  it("FV-804: 401 and 403 still read as unavailable (retryable) to production callers", async () => {
+    for (const status of [401, 403]) {
+      const r = await getSubscriptionPurchaseV2(SENTINEL_TOKEN, {
+        getAccessToken,
+        fetchImpl: async () => jsonResponse({ error: { message: "denied" } }, status),
+      });
+      expect(r).toEqual({ ok: false, reason: "unavailable" });
+    }
+  });
+
   it("never logs or returns the token or account id, even on failure", async () => {
     const results = [
       await getSubscriptionPurchaseV2(SENTINEL_TOKEN, {

@@ -199,12 +199,36 @@ export type GetPurchaseResult =
   | { ok: false; reason: "unparseable" | "unknown_state" };
 
 /**
+ * Diagnostic-only result (FV-804): the same as `GetPurchaseResult` plus
+ * `permission_denied` (HTTP 401/403). Production callers never see this
+ * variant; `getSubscriptionPurchaseV2` folds it back into `unavailable`.
+ */
+export type DiagnosticPurchaseResult =
+  | GetPurchaseResult
+  | { ok: false; reason: "permission_denied" };
+
+/**
  * `purchases.subscriptionsv2.get`. The token never appears in a log or error.
  */
 export async function getSubscriptionPurchaseV2(
   purchaseToken: string,
   deps: PlayApiDeps = {},
 ): Promise<GetPurchaseResult> {
+  const result = await readSubscriptionPurchaseV2(purchaseToken, deps);
+  return !result.ok && result.reason === "permission_denied"
+    ? { ok: false, reason: "unavailable" }
+    : result;
+}
+
+/**
+ * Same single GET as `getSubscriptionPurchaseV2`, but reports 401/403 as
+ * `permission_denied` so an operator check can tell a revoked Play permission
+ * from an outage. Only the operator read check should call this directly.
+ */
+export async function readSubscriptionPurchaseV2(
+  purchaseToken: string,
+  deps: PlayApiDeps = {},
+): Promise<DiagnosticPurchaseResult> {
   const getToken = deps.getAccessToken ?? getPlayAccessToken;
   const doFetch = deps.fetchImpl ?? fetch;
 
@@ -226,6 +250,9 @@ export async function getSubscriptionPurchaseV2(
 
   if (response.status === 400 || response.status === 404 || response.status === 410) {
     return { ok: false, reason: "invalid_token" };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, reason: "permission_denied" };
   }
   if (!response.ok) return { ok: false, reason: "unavailable" };
 
