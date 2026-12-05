@@ -566,7 +566,7 @@ export function AthleteForm({
                             : upgradeState === "play_unavailable"
                               ? "Google Play isn't available on this device right now, so you can't subscribe or restore a purchase here."
                               : upgradeState === "payment_not_completed"
-                                ? "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again."
+                                ? "The payment didn't go through. Check your payment method in Google Play, then try again. Google Play shows any charges under Payments and subscriptions."
                                 : upgradeState === "offline"
                                 ? "Connect to the internet to subscribe or restore a purchase."
                                 : "Google Play couldn't complete this. Please try again."}

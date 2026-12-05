@@ -400,7 +400,7 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-state-cancelled")).toBeInTheDocument());
     expect(screen.getByText("Purchase cancelled")).toBeInTheDocument();
     expect(
-      screen.getByText("You weren't charged. You can subscribe whenever you're ready."),
+      screen.getByText("Purchase cancelled. You can subscribe whenever you're ready."),
     ).toBeInTheDocument();
   });
 
@@ -446,7 +446,7 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     expect(screen.getByText("Payment didn't go through")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again.",
+        "The payment didn't go through. Check your payment method in Google Play, then try again. Google Play shows any charges under Payments and subscriptions.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("google-state-play_unavailable")).not.toBeInTheDocument();
