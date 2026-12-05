@@ -38,7 +38,7 @@ record wins and this file is wrong.
 | G1 approved (step 1 of this runbook) | Product IDs are permanent | Record 5.2, 13 |
 | You know the trial is 7 days, not 14 | So nobody types 14 into the trial offer. `CLAUDE.md` and the code say 7; `docs/stripe-go-live-runbook.md` said 14 until it was corrected under FV-769. | Record 5.2 "Trial" |
 | G7 decided: keyless (KC, 2026-11-21, FV-779) | Decides what you create in step 3 and set in step 5 | Record 13 |
-| The grace-period list read in the console (G4) | The record expects 14 days but could not confirm the list | Record 13, risk 7 |
+| The grace-period list read in the console (G4) | The record expected 14 days but could not confirm the list. **Closed 2026-12-04: KC decided 16 days, as the Console shows.** | Record 13, risk 7 |
 | Owner access to the Play Console developer account | Only the owner can set up payments and invite users | `docs/android-play-release.md` section 1 |
 
 You can start step 2 (merchant account) at any time. It has its own waiting
@@ -338,6 +338,14 @@ grant: the push identity then holds no Play permission at all.
    shows the read failing with a permission error, adding "View financial
    data" is a wider permission and needs your decision then. Do not add it in
    advance.
+   **Follow-up note (2026-12-04, FV-804).** The live app-level grant, read in
+   Play Console on 2026-12-04, is four permissions: View app information,
+   View app quality information, View financial data, and Manage orders and
+   subscriptions. So steps 3 and 4 above describe the plan, not what is
+   granted. Test purchases verified end to end with this grant (FV-668 and
+   the 2026-12-05 pilot purchase). Nobody has tested whether the read still
+   works with "View financial data" removed, so do not remove it before
+   launch. Narrowing the grant is a separate decision for KC.
 6. The push identity gets no Play Console access. Do not invite it.
 7. New Play Console permissions for a service account can take time to start
    working. A failure in the first hours is not proof the setup is wrong.
@@ -425,6 +433,8 @@ For each subscription, add two base plans. `CHECK IN CONSOLE`
 5. **Grace period (G4):** choose the option closest to 16 days without going
    over 16. The record expects that to be 14 days but could not confirm the
    list. Write the full list of options and your choice on the worksheet.
+   **Update 2026-12-04 (KC decision): 16 days is the setting. It is what
+   the Console shows and it matches Apple. Do not change it to 14.**
 6. **Account hold (G4):** leave at Google's default. Write the default on the
    worksheet. The record notes an unresolved point here (risk 7): one Google
    page says hold can be disabled, another says grace plus hold must total
@@ -636,6 +646,15 @@ Victory app, and Cloud console shows the Android Publisher API enabled in
 the same project the service account belongs to. The real proof is the first
 verified test purchase in FV-668.
 
+**Follow-up note (2026-12-04, FV-804).** There is now a check that needs no
+new purchase. The manual `play-auth-check` workflow has a second step, "Play
+API read", that asks the server to read the newest stored purchase from
+Google Play once and prints only an HTTP status and one result word:
+`read_ok`, `no_row`, `not_found`, `permission_denied`, `unavailable` or
+`unparseable`. `permission_denied` means Google refused the service account,
+which is the case the sign-in check cannot see. While public billing is off
+it reads test purchases only.
+
 ### 6d. Products
 
 Use the step 4 check list. Reading prices on a device needs a billing build
@@ -674,7 +693,7 @@ runbook.
 | Names | "From Victory" prefix on product names | Step 4a |
 | G2 (scope) | Countries sold in, and non-US prices | Step 4b |
 | Not in record | Any subscription description or benefits text | Step 4a |
-| G4 | The actual grace period option (expected 14 days); what the console shows for account hold | Step 4b |
+| G4 | The actual grace period option (expected 14 days; **decided 16 days on 2026-12-04**); what the console shows for account hold | Step 4b |
 | G6 | Confirm KC owns Play Console and Google Cloud | Step 3a |
 | G7 | Key file or keyless federation. **Decided 2026-11-21: keyless** (FV-779) | Step 3c, step 5 |
 | G7 | One service account or two | Step 3c |
