@@ -416,6 +416,20 @@ describe("AthleteForm — error codes (FV-586 / FV-570)", () => {
       expect(playBilling.purchase).not.toHaveBeenCalled();
     });
 
+    it("FV-802: an already_subscribed begin shows the generic error state, no purchase", async () => {
+      const googleSubmit = await import("@/lib/actions/google-play-subscription");
+      const playBilling = await import("@/lib/native/play-billing");
+      vi.mocked(googleSubmit.beginGooglePlayPurchase).mockResolvedValueOnce({
+        ok: false,
+        error: "already_subscribed",
+      } as any);
+      await startUpgrade();
+      await waitFor(() =>
+        expect(screen.getByTestId("google-upgrade-state-error")).toBeInTheDocument(),
+      );
+      expect(playBilling.purchase).not.toHaveBeenCalled();
+    });
+
     it("a rate_limited submit inside Restore stops the loop on the pending state", async () => {
       const googleSubmit = await import("@/lib/actions/google-play-subscription");
       const playBilling = await import("@/lib/native/play-billing");

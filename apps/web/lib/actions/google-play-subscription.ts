@@ -31,8 +31,8 @@
  *      deliberately not logged either.
  *   8. The client gets a minimal result, never payload fields.
  *
- * Not in this file (other issues): entitlement reading in the shared resolver,
- * duplicate-purchase guard and offline window (FV-663); RTDN webhook and the
+ * Not in this file (other issues): entitlement reading in the shared resolver
+ * and offline window (FV-663); RTDN webhook and the
  * full linked-token lifecycle (FV-662); cancel/revoke (FV-663); UI (FV-665).
  */
 
@@ -52,6 +52,7 @@ import {
 } from "@/lib/subscriptions/google-product-catalog";
 import { isGooglePlayActiveForPayer } from "@/lib/subscriptions/google-play-pilot";
 import { getSubscriptionPurchaseV2 } from "@/lib/subscriptions/google-play-api";
+import { getSubscribeEntitlementState } from "@/lib/subscriptions/subscribe-guard";
 import {
   GoogleDbError,
   acknowledgeAndRecord,
@@ -104,6 +105,7 @@ export type BeginGooglePlayPurchaseResult =
         | "unavailable"
         | "unauthenticated"
         | "not_authorized"
+        | "already_subscribed"
         | "rate_limited"
         | "internal_error";
     };
@@ -170,8 +172,10 @@ async function getOrMintBindingId(service: ServiceClient, payerId: string): Prom
  * first). The id is an opaque random UUID: not the profile id, not Apple's
  * token. There is no input: the payer is the session user.
  *
- * The duplicate-purchase guard (already entitled via another provider) is
- * FV-663; it is intentionally not wired here.
+ * FV-802 duplicate-purchase guard: a payer already entitled through Stripe,
+ * Apple or a comp grant is refused (`already_subscribed`) before the mint; an
+ * unreadable entitlement fails closed. An entitled-through-Google payer is
+ * allowed (in-app upgrade and Restore both call begin).
  */
 export async function beginGooglePlayPurchase(): Promise<BeginGooglePlayPurchaseResult> {
   if (!isGooglePlayCatalogActive() && !isGooglePlayPilotActive()) return { ok: false, error: "unavailable" };
@@ -188,6 +192,24 @@ export async function beginGooglePlayPurchase(): Promise<BeginGooglePlayPurchase
     // FV-803: per-payer throttle, after the payer gate and before any write.
     const { limited } = await rateLimitGate("google_play_begin", payer.payerId);
     if (limited) return { ok: false, error: "rate_limited" };
+
+    // FV-802: duplicate-billing guard, after the payer gate and throttle (an
+    // unavailable or throttled caller never costs the multi-table entitlement
+    // read) and BEFORE the mint. Mirrors beginApplePurchase / Stripe checkout.
+    const entitlement = await getSubscribeEntitlementState(payer.payerId);
+    if (entitlement.status === "unknown") {
+      console.error("[google-play-subscription] begin entitlement check failed; refusing to mint (fail safe).");
+      alertOps(
+        "[google-play-subscription] entitlement check failed",
+        "getSubscribeEntitlementState returned unknown",
+      );
+      return { ok: false, error: "internal_error" };
+    }
+    if (entitlement.status === "entitled" && entitlement.provider !== "google") {
+      console.warn("[google-play-subscription] begin refused: already entitled through another provider. No binding minted.");
+      return { ok: false, error: "already_subscribed" };
+    }
+
     const bindingId = await getOrMintBindingId(service, payer.payerId);
     return { ok: true, obfuscatedAccountId: bindingId };
   } catch (err) {

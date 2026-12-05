@@ -254,6 +254,10 @@ export function GooglePlaySubscribeSection({
     startTransition(async () => {
       const begin = await beginGooglePlayPurchase();
       if (!begin.ok) {
+        // FV-802: `already_subscribed` (entitled through Stripe, Apple or a
+        // comp grant) uses the generic error: the existing "Already
+        // subscribed" cards are worded for Google ownership, not other
+        // providers. Nothing was charged.
         setPurchaseState("error");
         return;
       }

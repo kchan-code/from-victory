@@ -392,6 +392,15 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     expect(purchaseMock).not.toHaveBeenCalled();
   });
 
+  it("FV-802: an already_subscribed begin (entitled via another provider) shows the generic error state, no purchase", async () => {
+    beginGooglePlayPurchaseMock.mockResolvedValueOnce({ ok: false, error: "already_subscribed" } as any);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
+    expect(purchaseMock).not.toHaveBeenCalled();
+  });
+
   it("shows cancelled state", async () => {
     purchaseMock.mockResolvedValueOnce({ status: "cancelled" } as unknown);
     render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);

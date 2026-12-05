@@ -246,6 +246,8 @@ export function AthleteForm({
       }
       const begin = await beginGooglePlayPurchase();
       if (!begin.ok) {
+        // FV-802: `already_subscribed` uses the generic error (the existing
+        // "Already subscribed" copy is worded for Google ownership).
         setUpgradeState("error");
         return;
       }
