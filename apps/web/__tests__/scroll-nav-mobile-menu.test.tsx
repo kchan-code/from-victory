@@ -172,6 +172,34 @@ describe("Footer — no-JS Sign in fallback (FV-512 qa-reviewer)", () => {
   });
 });
 
+describe("Footer — no merch shop", () => {
+  it("keeps the product column and does not link to a shop", async () => {
+    const { Footer } = await import("@/components/landing/Footer");
+    render(<Footer />);
+
+    expect(screen.queryByRole("link", { name: /^shop$/i })).toBeNull();
+    expect(screen.getByRole("link", { name: "Start free trial" })).toHaveAttribute(
+      "href",
+      "/signup",
+    );
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "/#how",
+    );
+
+    const hrefs = screen
+      .getAllByRole("link")
+      .map((el) => el.getAttribute("href") ?? "");
+    expect(
+      hrefs.filter((href) =>
+        /shopify|myshopify|shop\.fromvictoryapp\.com|(?:^|\/)shop\/?$/i.test(
+          href,
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("Footer — live sport landings", () => {
   it("renders all 7 sport links in llms.txt order", async () => {
     const { Footer } = await import("@/components/landing/Footer");

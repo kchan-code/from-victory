@@ -16,7 +16,6 @@ const productLinks = [
     label: sportLabel(sport),
   })),
   { href: "/signup", label: "Start free trial" },
-  { href: "https://shop.fromvictoryapp.com/", label: "Shop" },
 ];
 
 const forLinks = [
