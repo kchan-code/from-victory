@@ -165,6 +165,17 @@ export default function DeleteAccountPage() {
           be automatically re-attached to a new account. To cancel it, open
           Settings on your iPhone, tap your name, then Subscriptions.
         </p>
+
+        <SubHeading>If you subscribed in the Android app</SubHeading>
+        <p data-testid="delete-account-google-play-note">
+          A subscription bought through Google Play is billed by Google. When
+          you delete your From Victory account, we ask Google to stop it from
+          renewing. This does not refund a payment already made. If we cannot
+          confirm that it was stopped, a message on the screen tells you to
+          check or cancel it in Google Play. To cancel it yourself, open
+          Google Play, tap your profile picture, then Payments and
+          subscriptions, then Subscriptions.
+        </p>
       </Section>
 
       <Section id="minor-athlete" title="If You're a Minor Athlete (Ages 13–17)">
