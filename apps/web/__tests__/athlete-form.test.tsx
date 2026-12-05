@@ -370,6 +370,40 @@ describe("AthleteForm — error codes (FV-586 / FV-570)", () => {
     expect(err.querySelector('a[href="/dashboard"]')).not.toBeNull();
   });
 
+  it("FV-807: a declined Google upgrade shows the shared message with no not-charged claim", async () => {
+    const playBilling = await import("@/lib/native/play-billing");
+    vi.mocked(playBilling.purchase).mockResolvedValueOnce({
+      status: "error",
+      error: "payment_not_completed",
+    } as any);
+    formStateOverride.current = { ok: false, error: "capacity_reached", code: "capacity_reached" };
+    render(
+      <AthleteForm
+        googleUpgrade={{
+          currentCapacity: 1,
+          nextCapacity: 2,
+          currentProductId: "family.1",
+          currentBasePlanId: "yearly",
+          nextProductId: "family.2",
+          nextBasePlanId: "yearly",
+          trialEndingToday: false,
+          pricePeriodLabel: "per month",
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jordan" } });
+    await waitFor(() => expect(screen.getByTestId("google-upgrade-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-upgrade-submit"));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "The payment didn't go through. Check your payment method in Google Play, then try again. Google Play shows any charges under Payments and subscriptions.",
+        ),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/weren't charged/)).toBeNull();
+  });
+
   describe("FV-803 rate_limited purchase actions", () => {
     const UPGRADE = {
       currentCapacity: 1,
