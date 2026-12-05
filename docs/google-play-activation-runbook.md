@@ -317,7 +317,11 @@ server is not inert.
 - A real subscription that was stored while the public flag was on keeps
   counting, as in every other state.
 
-For a full rollback, remove both flags.
+For a full rollback, remove both flags in step 1, before the redeploy in
+step 2, so the deployment the threshold points at has both off. A flag
+removed in a later deploy needs the threshold set again to that later
+deployment; otherwise apps that loaded the earlier deployment can still
+start pilot purchases until it is 12 hours old.
 
 **Rollback does not cancel or refund anything at Google.** A family that has
 already bought through Google Play keeps being billed by Google. Since FV-801
