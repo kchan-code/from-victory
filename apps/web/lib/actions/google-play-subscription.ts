@@ -42,6 +42,7 @@ import "server-only";
 
 import { z } from "zod";
 
+import { rateLimitGate } from "@/lib/actions/rate-limit-store";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { googleSubscriptionAccessLevel } from "@/lib/subscriptions/google-access-level";
@@ -88,6 +89,7 @@ export type GooglePurchaseErrorCode =
   | "test_purchase_rejected"
   | "pilot_real_purchase_rejected"
   | "acknowledge_failed"
+  | "rate_limited"
   | "internal_error";
 
 export type SubmitGooglePurchaseResult =
@@ -98,7 +100,12 @@ export type BeginGooglePlayPurchaseResult =
   | { ok: true; obfuscatedAccountId: string }
   | {
       ok: false;
-      error: "unavailable" | "unauthenticated" | "not_authorized" | "internal_error";
+      error:
+        | "unavailable"
+        | "unauthenticated"
+        | "not_authorized"
+        | "rate_limited"
+        | "internal_error";
     };
 
 // ---------------------------------------------------------------------------
@@ -178,6 +185,9 @@ export async function beginGooglePlayPurchase(): Promise<BeginGooglePlayPurchase
     if (!(await isGooglePlayActiveForPayer(service, payer.payerId))) {
       return { ok: false, error: "unavailable" };
     }
+    // FV-803: per-payer throttle, after the payer gate and before any write.
+    const { limited } = await rateLimitGate("google_play_begin", payer.payerId);
+    if (limited) return { ok: false, error: "rate_limited" };
     const bindingId = await getOrMintBindingId(service, payer.payerId);
     return { ok: true, obfuscatedAccountId: bindingId };
   } catch (err) {
@@ -214,6 +224,11 @@ export async function submitGooglePurchase(
     if (!(await isGooglePlayActiveForPayer(service, payerId))) {
       return { ok: false, error: "unavailable" };
     }
+
+    // FV-803: per-payer throttle, after the payer gate and before any Google
+    // call or write.
+    const { limited } = await rateLimitGate("google_play_submit", payerId);
+    if (limited) return { ok: false, error: "rate_limited" };
 
     // 3. Google is the truth. Nothing below runs unless it confirms the token.
     const got = await getSubscriptionPurchaseV2(purchaseToken);

@@ -242,6 +242,9 @@ export function GooglePlaySubscribeSection({
       return "already_owned_other_account";
     }
     if (error === "verification_unavailable") return "play_unavailable";
+    // FV-803: throttled after Google took the payment. Same waiting state as
+    // an unconfirmed purchase; never the generic error.
+    if (error === "rate_limited") return "pending";
     if (!navigator.onLine) return "offline";
     return "error";
   }

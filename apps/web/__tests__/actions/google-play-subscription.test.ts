@@ -212,6 +212,12 @@ vi.mock("@/lib/supabase/service", () => ({
   },
 }));
 
+// FV-803: the per-payer throttle store. Default is "not limited"; tests flip it.
+const rateLimitGateMock = vi.fn<(action: string, id: string | null) => Promise<{ limited: boolean }>>();
+vi.mock("@/lib/actions/rate-limit-store", () => ({
+  rateLimitGate: (action: string, id: string | null) => rateLimitGateMock(action, id),
+}));
+
 vi.mock("@/lib/monitoring/deliver", () => ({
   deliverInBackground: () => {},
 }));
@@ -260,6 +266,8 @@ const subRows = () => tables.google_subscriptions;
 const rowFor = (token: string) => subRows().find((r) => r.purchase_token === token);
 
 beforeEach(() => {
+  rateLimitGateMock.mockReset();
+  rateLimitGateMock.mockResolvedValue({ limited: false });
   process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
   currentUser = { id: PAYER };
   profileRole = "parent";
@@ -302,6 +310,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+  delete process.env.GOOGLE_PLAY_PILOT_ACTIVE;
 });
 
 // ---------------------------------------------------------------------------
@@ -888,5 +897,56 @@ describe("pilot mode (FV-669): pilot flag on, global flag off", () => {
     googleReturns(SENTINEL_TOKEN, { testPurchase: true });
     expect(await submit()).toEqual({ ok: false, error: "test_purchase_rejected" });
     expect(subRows()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FV-803: per-payer throttle
+// ---------------------------------------------------------------------------
+
+describe("FV-803 per-payer purchase throttle", () => {
+  it("limited begin: rate_limited, no binding mint or write", async () => {
+    tables.google_purchase_bindings.clear();
+    rateLimitGateMock.mockResolvedValue({ limited: true });
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: false, error: "rate_limited" });
+    expect(rateLimitGateMock).toHaveBeenCalledWith("google_play_begin", PAYER);
+    expect(events).toEqual([]);
+    expect(tables.google_purchase_bindings.size).toBe(0);
+  });
+
+  it("limited submit: rate_limited, no Google call, no write", async () => {
+    googleReturns(SENTINEL_TOKEN);
+    rateLimitGateMock.mockResolvedValue({ limited: true });
+    expect(await submit()).toEqual({ ok: false, error: "rate_limited" });
+    expect(rateLimitGateMock).toHaveBeenCalledWith("google_play_submit", PAYER);
+    expect(fetchCalls).toEqual([]);
+    expect(events).toEqual([]);
+    expect(subRows()).toEqual([]);
+  });
+
+  it("not limited: begin and submit behave as before", async () => {
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: true, obfuscatedAccountId: SENTINEL_ACCOUNT_ID });
+    googleReturns(SENTINEL_TOKEN);
+    expect(await submit()).toEqual({ ok: true, entitled: true, acknowledged: true });
+    expect(rateLimitGateMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a payer refused by the pilot gate never reaches the throttle", async () => {
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    process.env.GOOGLE_PLAY_PILOT_ACTIVE = "1"; // PAYER is not a license tester
+    googleReturns(SENTINEL_TOKEN);
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: false, error: "unavailable" });
+    expect(await submit()).toEqual({ ok: false, error: "unavailable" });
+    expect(rateLimitGateMock).not.toHaveBeenCalled();
+  });
+
+  it("an athlete or signed-out caller never reaches the throttle", async () => {
+    profileRole = "athlete";
+    await beginGooglePlayPurchase();
+    await submit();
+    currentUser = null;
+    await beginGooglePlayPurchase();
+    await submit();
+    expect(rateLimitGateMock).not.toHaveBeenCalled();
   });
 });

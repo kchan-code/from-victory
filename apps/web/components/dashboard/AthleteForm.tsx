@@ -286,6 +286,11 @@ export function AthleteForm({
           setUpgradeState("play_unavailable");
           return;
         }
+        // FV-803: throttled after Google took the payment: waiting state.
+        if (submitted.error === "rate_limited") {
+          setUpgradeState("pending");
+          return;
+        }
         if (!navigator.onLine) {
           setUpgradeState("offline");
           return;
@@ -341,6 +346,11 @@ export function AthleteForm({
           }
           if (submitted.error === "verification_unavailable") {
             setUpgradeState("play_unavailable");
+            return;
+          }
+          // FV-803: throttled after Google took the payment: waiting state.
+          if (submitted.error === "rate_limited") {
+            setUpgradeState("pending");
             return;
           }
           if (!navigator.onLine) {
