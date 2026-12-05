@@ -17,6 +17,13 @@
 #   401            -> job fails: the GitHub copy of CRON_SECRET does not match
 #                     the one in Vercel Production.
 #   500            -> job fails: CRON_SECRET is not set in Vercel Production.
+#
+# FV-804 adds a second step, "Play API read". It POSTs to
+# /api/internal/play-read-check, which reads one stored purchase from the
+# database and makes one read-only Play API call (no write, no acknowledge).
+# That step passes only on 200 with result=read_ok, and prints only the HTTP
+# status and the fixed result word. The description above applies to the first
+# step only.
 
 name: play-auth-check
 
