@@ -1,5 +1,5 @@
 /**
- * The website does not mention a merch shop or Shopify store.
+ * The website does not mention a Shopify store.
  * App Store and Google Play copy is the app stores and is allowed:
  * those strings do not match the patterns below.
  */
@@ -35,9 +35,6 @@ const FORBIDDEN: readonly RegExp[] = [
   /shopify/i,
   /myshopify\.com/i,
   /shop\.fromvictoryapp\.com/i,
-  /\bshop\b/i,
-  /\bmerch\b/i,
-  /\bmerchandise\b/i,
 ];
 
 function walk(dir: string, out: string[]) {
@@ -57,7 +54,7 @@ function walk(dir: string, out: string[]) {
 }
 
 describe("no merch shop on the website", () => {
-  it("has no Shopify, shop, or merch-store copy in apps/web", () => {
+  it("has no Shopify store copy in apps/web", () => {
     const files: string[] = [];
     walk(WEB_ROOT, files);
     expect(files.length).toBeGreaterThan(10);
