@@ -218,6 +218,16 @@ vi.mock("@/lib/actions/rate-limit-store", () => ({
   rateLimitGate: (action: string, id: string | null) => rateLimitGateMock(action, id),
 }));
 
+// FV-802: the duplicate-billing guard. Default is "not entitled"; tests flip it.
+type EntitlementState = {
+  status: "entitled" | "not_entitled" | "unknown";
+  provider: "apple" | "stripe" | "google" | "comp" | null;
+};
+const entitlementMock = vi.fn<(id: string) => Promise<EntitlementState>>();
+vi.mock("@/lib/subscriptions/subscribe-guard", () => ({
+  getSubscribeEntitlementState: (id: string) => entitlementMock(id),
+}));
+
 vi.mock("@/lib/monitoring/deliver", () => ({
   deliverInBackground: () => {},
 }));
@@ -268,6 +278,8 @@ const rowFor = (token: string) => subRows().find((r) => r.purchase_token === tok
 beforeEach(() => {
   rateLimitGateMock.mockReset();
   rateLimitGateMock.mockResolvedValue({ limited: false });
+  entitlementMock.mockReset();
+  entitlementMock.mockResolvedValue({ status: "not_entitled", provider: null });
   process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
   currentUser = { id: PAYER };
   profileRole = "parent";
@@ -948,5 +960,70 @@ describe("FV-803 per-payer purchase throttle", () => {
     await beginGooglePlayPurchase();
     await submit();
     expect(rateLimitGateMock).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FV-802: duplicate-provider guard on begin
+// ---------------------------------------------------------------------------
+
+describe("FV-802 begin refuses a payer already entitled elsewhere", () => {
+  it.each(["stripe", "apple", "comp"] as const)(
+    "entitled via %s: already_subscribed, nothing minted",
+    async (provider) => {
+      tables.google_purchase_bindings.clear();
+      entitlementMock.mockResolvedValue({ status: "entitled", provider });
+      expect(await beginGooglePlayPurchase()).toEqual({ ok: false, error: "already_subscribed" });
+      expect(entitlementMock).toHaveBeenCalledWith(PAYER);
+      expect(events).toEqual([]);
+      expect(tables.google_purchase_bindings.size).toBe(0);
+      expect(alerts).toHaveLength(0);
+    },
+  );
+
+  it("entitled via google: allowed (in-app upgrade and Restore call begin)", async () => {
+    entitlementMock.mockResolvedValue({ status: "entitled", provider: "google" });
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: true, obfuscatedAccountId: SENTINEL_ACCOUNT_ID });
+  });
+
+  it("not entitled: mints as before", async () => {
+    tables.google_purchase_bindings.clear();
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: true, obfuscatedAccountId: "MINTED_BINDING_1" });
+    expect(events).toEqual(["binding_minted"]);
+  });
+
+  it("unknown: refused fail-closed, nothing minted, exactly one alert with no context", async () => {
+    tables.google_purchase_bindings.clear();
+    entitlementMock.mockResolvedValue({ status: "unknown", provider: null });
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: false, error: "internal_error" });
+    expect(events).toEqual([]);
+    expect(tables.google_purchase_bindings.size).toBe(0);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.[2]).toBeUndefined(); // static label, no identifiers
+  });
+
+  it("a guard that throws is refused (internal_error), nothing minted", async () => {
+    tables.google_purchase_bindings.clear();
+    entitlementMock.mockRejectedValue(new Error("boom"));
+    expect(await beginGooglePlayPurchase()).toEqual({ ok: false, error: "internal_error" });
+    expect(tables.google_purchase_bindings.size).toBe(0);
+  });
+
+  it("the guard runs after the pilot gate and the throttle, never before", async () => {
+    rateLimitGateMock.mockResolvedValue({ limited: true });
+    await beginGooglePlayPurchase();
+    delete process.env.GOOGLE_PLAY_CATALOG_ACTIVE;
+    process.env.GOOGLE_PLAY_PILOT_ACTIVE = "1"; // PAYER is not a license tester
+    await beginGooglePlayPurchase();
+    expect(entitlementMock).not.toHaveBeenCalled();
+  });
+
+  it("submit is unchanged: an existing purchase is verified, written and acknowledged even if entitled elsewhere", async () => {
+    entitlementMock.mockResolvedValue({ status: "entitled", provider: "stripe" });
+    googleReturns(SENTINEL_TOKEN);
+    expect(await submit()).toEqual({ ok: true, entitled: true, acknowledged: true });
+    expect(entitlementMock).not.toHaveBeenCalled();
+    expect(rowFor(SENTINEL_TOKEN)).toBeDefined();
+    expect(events).toContain("ack");
   });
 });

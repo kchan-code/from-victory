@@ -277,16 +277,43 @@ describe("FV-801 matrix: entitlement snapshot", () => {
     expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).level).toBe("blocked");
   });
 
-  it.each(MODES)("%s + TEST row + allowlist lookup error/throw: test dropped, never a read error", async (mode) => {
+  // FV-802: with a test row present and nothing else granting, an unreadable
+  // allowlist is a read error (the duplicate-purchase guard reads `unknown`),
+  // not "no Google subscription". Both off never looks up, so no error.
+  it.each(["pilot only", "public on"] as const)("%s + TEST row + allowlist lookup error/throw: test dropped, read error (FV-802)", async (mode) => {
     setMode(mode);
     testers.add(PAYER);
     testerError = true;
     subRows = [TEST()];
     const snap = await getGoogleEntitlementSnapshotForPayer(service(), PAYER);
-    expect(snap).toMatchObject({ level: "blocked", readError: false });
+    expect(snap).toMatchObject({ level: "blocked", readError: true });
     testerError = false;
     testerThrows = true;
-    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).readError).toBe(false);
+    expect((await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).readError).toBe(true);
+  });
+
+  // FV-802: the pilot tester's usual state. An expired test row with a
+  // readable allowlist is blocked but NOT a read error, so the duplicate-
+  // purchase guard reads "not entitled" and a new purchase can begin.
+  it.each(["pilot only", "public on"] as const)("%s + only an EXPIRED test row + allowlisted: blocked, not a read error", async (mode) => {
+    setMode(mode);
+    testers.add(PAYER);
+    subRows = [activeRow({ purchase_token: "t", status: "expired", expires_at: "2020-01-01T00:00:00.000Z" })];
+    expect(await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).toMatchObject({
+      level: "blocked",
+      readError: false,
+    });
+  });
+
+  it("both off + TEST row: no allowlist read, so never a read error", async () => {
+    setMode("both off");
+    testerError = true;
+    subRows = [TEST()];
+    expect(await getGoogleEntitlementSnapshotForPayer(service(), PAYER)).toMatchObject({
+      level: "blocked",
+      readError: false,
+    });
+    expect(testerQueries()).toEqual([]);
   });
 
   it.each(MODES)("%s + REAL + TEST row, allowlist unreadable: the real row still grants", async (mode) => {
@@ -370,7 +397,8 @@ describe("FV-800 test rows with the public flag ON: allowlisted | not allowliste
     subRows = [testRow()];
     const snap = await getGoogleEntitlementSnapshotForPayer(service(), PAYER);
     expect(snap.level).toBe(level);
-    expect(snap.readError).toBe(false);
+    // FV-802: an unreadable allowlist with nothing else granting is a read error.
+    expect(snap.readError).toBe(setup === "lookup error" || setup === "lookup throws");
     expect(snap.activeProductId).toBe(level === "full" ? "family.1" : null);
   });
 

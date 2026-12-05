@@ -10,11 +10,11 @@ import {
   type GoogleSubscriptionStatus,
 } from "./google-access-level";
 import { getSubscriptionPurchaseV2 } from "./google-play-api";
-import { isGooglePlayCatalogActive } from "./google-product-catalog";
 import {
-  isGooglePlayActiveForPayer,
-  lookupPayerAllowlisted,
-} from "./google-play-pilot";
+  isGooglePlayCatalogActive,
+  isGooglePlayPilotActive,
+} from "./google-product-catalog";
+import { lookupPayerAllowlisted } from "./google-play-pilot";
 
 type ServiceClient = SupabaseClient<Database>;
 
@@ -88,7 +88,7 @@ async function scopeGoogleRows<T extends { is_test_purchase: boolean | null }>(
   payerId: string,
   rows: T[],
   knownAllowlisted?: boolean,
-): Promise<{ rows: T[]; allowlisted?: boolean }> {
+): Promise<{ rows: T[]; allowlisted?: boolean; lookupFailed?: boolean }> {
   // FV-801: real rows are ALWAYS kept, in every mode; flags gate NEW purchases
   // only. Test rows need an allowlisted payer (FV-800); the allowlist is read
   // only when a test row is present, and a lookup error/throw drops test rows
@@ -96,24 +96,33 @@ async function scopeGoogleRows<T extends { is_test_purchase: boolean | null }>(
   if (!rows.some((r) => r.is_test_purchase === true)) return { rows };
 
   let allowlisted = false;
+  let lookupFailed = false;
   if (knownAllowlisted !== undefined) {
     allowlisted = knownAllowlisted;
   } else {
     try {
-      if (isGooglePlayCatalogActive()) {
+      // Same rule as before: the allowlist applies when the public flag OR the
+      // pilot flag is on; with both off test rows are never included and no
+      // lookup is made. FV-802: a failed lookup is remembered (not read as
+      // "no allowlist") so the snapshot can report it.
+      if (isGooglePlayCatalogActive() || isGooglePlayPilotActive()) {
         const lookup = await lookupPayerAllowlisted(service, payerId);
-        allowlisted = lookup.ok && lookup.allowlisted;
-      } else {
-        // Public flag off: pilot flag AND allowlisted payer.
-        allowlisted = await isGooglePlayActiveForPayer(service, payerId);
+        if (lookup.ok) {
+          allowlisted = lookup.allowlisted;
+        } else {
+          lookupFailed = true;
+          console.warn(`[subscriptions/google] allowlist lookup failed (${lookup.code ?? "unknown"}).`);
+        }
       }
     } catch {
-      allowlisted = false;
+      lookupFailed = true;
+      console.warn("[subscriptions/google] allowlist lookup failed.");
     }
   }
   return {
     rows: allowlisted ? rows : rows.filter((r) => r.is_test_purchase !== true),
     allowlisted,
+    ...(lookupFailed ? { lookupFailed: true } : {}),
   };
 }
 
@@ -195,7 +204,12 @@ export async function getGoogleEntitlementSnapshotForPayer(
     level,
     latestEnd,
     activeProductId,
-    readError: false,
+    // FV-802: an unreadable allowlist while a test row was present means that
+    // row could not be judged. If nothing else grants (level blocked) the
+    // "no Google entitlement" answer is unproven, so report a read error (the
+    // duplicate-purchase guard then reads `unknown`). When a real row already
+    // grants, the dropped test row cannot change the answer: not an error.
+    readError: scoped.lookupFailed === true && level === "blocked",
     ...(scoped.allowlisted === undefined
       ? {}
       : { testRowsAllowlisted: scoped.allowlisted }),
