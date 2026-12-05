@@ -19,6 +19,7 @@ const {
   trialStateMock,
   trialQuoteMock,
   athleteCountMock,
+  googleFilterMock,
   googleRowsMock,
   entitlementStateMock,
   googleSnapshotMock,
@@ -31,6 +32,7 @@ const {
   trialStateMock: vi.fn(),
   trialQuoteMock: vi.fn(),
   athleteCountMock: vi.fn(async () => ({ count: 0, error: null })),
+  googleFilterMock: vi.fn(async (_service: unknown, _payerId: string, rows: unknown[]) => rows),
   googleRowsMock: vi.fn(
     async (): Promise<{ data: Array<Record<string, unknown>>; error: { message: string } | null }> => ({
       data: [],
@@ -43,12 +45,20 @@ const {
       provider: "google" | "stripe" | "apple" | "comp" | null;
     }> => ({ status: "not_entitled", provider: null }),
   ),
-  googleSnapshotMock: vi.fn(async () => ({
-    level: "full",
-    latestEnd: null,
-    activeProductId: "family.1",
-    readError: false,
-  })),
+  googleSnapshotMock: vi.fn(
+    async (): Promise<{
+      level: string;
+      latestEnd: null;
+      activeProductId: string;
+      readError: boolean;
+      testRowsAllowlisted?: boolean;
+    }> => ({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+    }),
+  ),
   activeAppleProductIdMock: vi.fn(async () => null as string | null),
   capacityForAppleProductMock: vi.fn(),
 }));
@@ -74,9 +84,7 @@ vi.mock("@/lib/supabase/service", () => ({
       if (table === "google_subscriptions") {
         return {
           select: () => ({
-            eq: () => ({
-              eq: googleRowsMock,
-            }),
+            eq: googleRowsMock,
           }),
         };
       }
@@ -98,6 +106,7 @@ vi.mock("@/lib/subscriptions/subscribe-guard", () => ({
 }));
 vi.mock("@/lib/subscriptions/google", () => ({
   getGoogleEntitlementSnapshotForPayer: googleSnapshotMock,
+  filterGoogleRowsForEntitlement: googleFilterMock,
 }));
 
 // FV-745: the page reads the CAPACITY accessor (a billing-retry Apple row is
@@ -488,5 +497,72 @@ describe("NewAthletePage — Google upgrade target tier (FV-796)", () => {
     expect(upgrade.nextCapacity).toBeNull();
     expect(upgrade.nextProductId).toBeNull();
     expect(upgrade.nextBasePlanId).toBeNull();
+  });
+});
+
+describe("NewAthletePage — Google row scope (FV-800)", () => {
+  const testRow = {
+    product_id: "family.1",
+    base_plan_id: "yearly",
+    offer_id: null,
+    status: "active",
+    acknowledged: true,
+    expires_at: "2099-01-01T00:00:00.000Z",
+    created_at: "2026-01-01T00:00:00.000Z",
+    is_test_purchase: true,
+  };
+
+  function arrange() {
+    process.env.GOOGLE_PLAY_CATALOG_ACTIVE = "1";
+    requireParentMock.mockResolvedValue({ userId: "parent-1" });
+    shellCapabilityMock.mockReturnValue("android-play");
+    entitlementStateMock.mockResolvedValue({ status: "entitled", provider: "google" });
+    trialStateMock.mockResolvedValue({ kind: "not_trialing" });
+    athleteCountMock.mockResolvedValue({ count: 1, error: null });
+    googleRowsMock.mockResolvedValue({ data: [testRow], error: null });
+  }
+
+  it("picks its row through the shared entitlement filter (a kept test row drives the prompt)", async () => {
+    arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: true,
+    });
+    render(await NewAthletePage());
+    expect(googleFilterMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "parent-1",
+      [testRow],
+      true,
+    );
+    expect(
+      JSON.parse(screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!)
+        .currentProductId,
+    ).toBe("family.1");
+  });
+
+  it("passes the snapshot's allowlist answer (false) to the shared filter, never a second lookup", async () => {
+    arrange();
+    googleSnapshotMock.mockResolvedValue({
+      level: "full",
+      latestEnd: null,
+      activeProductId: "family.1",
+      readError: false,
+      testRowsAllowlisted: false,
+    });
+    render(await NewAthletePage());
+    expect(googleFilterMock).toHaveBeenCalledWith(expect.anything(), "parent-1", [testRow], false);
+  });
+
+  it("a row the shared filter drops never drives the upgrade prompt", async () => {
+    arrange();
+    googleFilterMock.mockResolvedValueOnce([]);
+    render(await NewAthletePage());
+    expect(
+      JSON.parse(screen.getByTestId("athlete-form-stub").getAttribute("data-google-upgrade")!),
+    ).toBeNull();
   });
 });

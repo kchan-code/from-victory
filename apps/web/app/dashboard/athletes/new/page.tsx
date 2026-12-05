@@ -7,10 +7,12 @@ import {
   GOOGLE_PLAY_CATALOG,
 } from "@/lib/subscriptions/google-product-catalog";
 import { getSubscribeEntitlementState } from "@/lib/subscriptions/subscribe-guard";
-import { getGoogleEntitlementSnapshotForPayer } from "@/lib/subscriptions/google";
+import {
+  filterGoogleRowsForEntitlement,
+  getGoogleEntitlementSnapshotForPayer,
+} from "@/lib/subscriptions/google";
 import { googleSubscriptionAccessLevel } from "@/lib/subscriptions/google-access-level";
 import { isGooglePlayActiveForPayer } from "@/lib/subscriptions/google-play-pilot";
-import { isGooglePlayCatalogActive } from "@/lib/subscriptions/google-product-catalog";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   capacityForAppleProduct,
@@ -172,16 +174,21 @@ export default async function NewAthletePage() {
     const { data: googleRows } = await service
       .from("google_subscriptions")
       .select(
-        "product_id, base_plan_id, offer_id, status, acknowledged, expires_at, created_at",
+        "product_id, base_plan_id, offer_id, status, acknowledged, expires_at, created_at, is_test_purchase",
       )
-      .eq("payer_id", parentId)
-      // FV-669: pilot mode (public flag off) shows TEST rows only; public mode
-      // shows real rows only, as before.
-      .eq("is_test_purchase", !isGooglePlayCatalogActive());
+      .eq("payer_id", parentId);
+    // FV-800: same scope as the snapshot (test rows only for an allowlisted
+    // payer, in every mode).
+    const scopedGoogleRows = await filterGoogleRowsForEntitlement(
+      service,
+      parentId,
+      googleRows ?? [],
+      snapshot.testRowsAllowlisted,
+    );
     const sorted =
       snapshot.activeProductId === null
         ? []
-        : [...(googleRows ?? [])]
+        : [...scopedGoogleRows]
             .filter((row) => row.product_id === snapshot.activeProductId)
             .sort((a, b) => {
               const levelRank = { full: 2, degraded: 1, blocked: 0 } as const;

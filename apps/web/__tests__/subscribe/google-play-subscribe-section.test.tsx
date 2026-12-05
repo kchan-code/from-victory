@@ -374,6 +374,33 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     ).toBeInTheDocument();
   });
 
+  it("FV-803: a rate_limited submit (payment already taken) shows the pending state, not the generic error", async () => {
+    submitGooglePurchaseMock.mockResolvedValueOnce({ ok: false, error: "rate_limited" } as any);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() => expect(screen.getByTestId("google-state-pending")).toBeInTheDocument());
+    expect(screen.queryByTestId("google-state-error")).not.toBeInTheDocument();
+  });
+
+  it("FV-803: a rate_limited begin (nothing charged) shows the generic error state", async () => {
+    beginGooglePlayPurchaseMock.mockResolvedValueOnce({ ok: false, error: "rate_limited" } as any);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
+    expect(purchaseMock).not.toHaveBeenCalled();
+  });
+
+  it("FV-802: an already_subscribed begin (entitled via another provider) shows the generic error state, no purchase", async () => {
+    beginGooglePlayPurchaseMock.mockResolvedValueOnce({ ok: false, error: "already_subscribed" } as any);
+    render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
+    await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("google-subscribe-submit"));
+    await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
+    expect(purchaseMock).not.toHaveBeenCalled();
+  });
+
   it("shows cancelled state", async () => {
     purchaseMock.mockResolvedValueOnce({ status: "cancelled" } as unknown);
     render(<GooglePlaySubscribeSection mode="purchase" catalog={CATALOG} />);
@@ -382,7 +409,7 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-state-cancelled")).toBeInTheDocument());
     expect(screen.getByText("Purchase cancelled")).toBeInTheDocument();
     expect(
-      screen.getByText("You weren't charged. You can subscribe whenever you're ready."),
+      screen.getByText("Purchase cancelled. You can subscribe whenever you're ready."),
     ).toBeInTheDocument();
   });
 
@@ -428,7 +455,7 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     expect(screen.getByText("Payment didn't go through")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The payment didn't go through and you weren't charged. Check your payment method in Google Play, then try again.",
+        "The payment didn't go through. Check your payment method in Google Play, then try again. Google Play shows any charges under Payments and subscriptions.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("google-state-play_unavailable")).not.toBeInTheDocument();
@@ -481,6 +508,9 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-subscribe-submit"));
     await waitFor(() => screen.getByTestId("google-state-already_owned_restore"));
+    // FV-809: the button is disabled while the purchase transition is still
+    // pending; a click on a disabled button is dropped, so wait for it.
+    await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Restore purchases"));
     await waitFor(() =>
       expect(screen.getByTestId("google-state-no_purchases_to_restore")).toBeInTheDocument(),
@@ -499,6 +529,9 @@ describe("GooglePlaySubscribeSection purchase states", () => {
     await waitFor(() => expect(screen.getByTestId("google-subscribe-submit")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-subscribe-submit"));
     await waitFor(() => screen.getByTestId("google-state-already_owned_restore"));
+    // FV-809: the button is disabled while the purchase transition is still
+    // pending; a click on a disabled button is dropped, so wait for it.
+    await waitFor(() => expect(screen.getByText("Restore purchases")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Restore purchases"));
   }
 
@@ -672,12 +705,16 @@ describe("GooglePlaySubscribeSection manage and entitled-elsewhere modes", () =>
 
     Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
     fireEvent.click(screen.getByTestId("google-state-primary"));
+    // FV-809: same race, the restore button is disabled while a transition is pending.
+    await waitFor(() => expect(screen.getByTestId("google-manage-restore")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-manage-restore"));
     await waitFor(() => expect(screen.getByTestId("google-state-offline")).toBeInTheDocument());
     expect(screen.getByText("Connect to the internet to subscribe or restore a purchase.")).toBeInTheDocument();
 
     Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
     fireEvent.click(screen.getByTestId("google-state-primary"));
+    // FV-809: same race, the restore button is disabled while a transition is pending.
+    await waitFor(() => expect(screen.getByTestId("google-manage-restore")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("google-manage-restore"));
     await waitFor(() => expect(screen.getByTestId("google-state-error")).toBeInTheDocument());
     expect(screen.getByText("Google Play couldn't complete this. Please try again.")).toBeInTheDocument();

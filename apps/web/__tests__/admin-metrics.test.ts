@@ -361,6 +361,38 @@ describe("instrumented metrics (activity_events)", () => {
   });
 });
 
+describe("FV-803 — Google Play purchase throttle rows are not auth abuse", () => {
+  it("excludes google_play_begin and google_play_submit from the authAbuse panel", () => {
+    const withThrottle: AuthEventRow[] = [
+      ...authEvents,
+      { action: "google_play_begin", created_at: "2026-06-29T00:00:00Z" },
+      { action: "google_play_submit", created_at: "2026-06-29T01:00:00Z" },
+    ];
+    const m = shapeAdminMetrics({
+      now: NOW,
+      rangeDays: 30,
+      profiles,
+      sessions,
+      catalog,
+      subscriptions,
+      waitlist,
+      pushOptInCount: 2,
+      safetyEvents,
+      deletions,
+      parentLinks,
+      pairings,
+      authEvents: withThrottle,
+      activityEvents,
+      athleteSportSelectedCount: 5,
+      athleteQuizCompleteCount: 3,
+      planLabelFor,
+    });
+    const panel = JSON.stringify(m.trust.authAbuse);
+    expect(panel).not.toContain("google_play_");
+    expect(panel).toContain("sign_in");
+  });
+});
+
 describe("FV-749 — pregame throttle rows are not auth abuse", () => {
   it("excludes action=pregame_selections from the authAbuse panel", () => {
     const withThrottle: AuthEventRow[] = [
