@@ -32,9 +32,9 @@ export const metadata: Metadata = {
   },
 };
 
-// Effective date: the day KC approved the FV-723 wording (2026-11-13).
-// Previous: May 22, 2026.
-const EFFECTIVE_DATE = "November 13, 2026";
+// Effective date: the Google billing activation day (FV-667; KC, 2026-12-05).
+// Previous: November 13, 2026 (FV-723).
+const EFFECTIVE_DATE = "December 6, 2026";
 const PRIVACY_EMAIL = "privacy@fromvictoryapp.com";
 
 export default function TermsPage() {

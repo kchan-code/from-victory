@@ -48,9 +48,10 @@ import Link from "next/link";
 //     points are not live. Add the identifiers before they are.
 // Every factual claim here is grounded in the verified data inventory
 // (schema + code). Launch notes:
-//   1. EFFECTIVE_DATE below is December 2, 2026 (FV-775: deletion schedule
-//      for 1g, Section 8 clause). KC confirms the date when he merges.
-//      Previous: November 20, 2026. Attorney sign-off: see FV-329.
+//   1. EFFECTIVE_DATE below is December 6, 2026 (FV-667: Google Play
+//      purchases, sections 1e, 7 and 8). It is the Google billing activation
+//      day (KC, 2026-12-05); if activation moves, this date moves with it.
+//      Previous: December 2, 2026. Attorney sign-off: see FV-329.
 //   1a. 1g, 1h and the Section 8 clause describe the rows in
 //      auth_rate_limit_events. Their retention sentences must match
 //      prune_rate_limit_events() (FV-775, shipped): every action deleted once
@@ -92,9 +93,9 @@ export const metadata: Metadata = {
   },
 };
 
-// Effective date: FV-775 wording for 1g/1h; KC confirms the date at merge.
-// Previous: November 18, 2026 (FV-762). Attorney sign-off is tracked in FV-329.
-const EFFECTIVE_DATE = "December 2, 2026";
+// Effective date: the Google billing activation day (FV-667; KC, 2026-12-05).
+// Previous: December 2, 2026 (FV-775). Attorney sign-off is tracked in FV-329.
+const EFFECTIVE_DATE = "December 6, 2026";
 const PRIVACY_EMAIL = "privacy@fromvictoryapp.com";
 
 export default function PrivacyPage() {
